@@ -11,6 +11,7 @@ EXTENSIONS = (
     "librebots.kit.ext.errors",
     "librebots.kit.ext.guilds",
     "librebots.kit.ext.info",
+    "librebots.kit.ext.mentions",
     "librebots.kit.ext.privacy",
 )
 

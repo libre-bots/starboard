@@ -8,7 +8,18 @@ from importlib.metadata import version
 
 import hikari
 import lightbulb
-from librebots.kit import BotInfo, Catalog, Config, ConfigError, GuildReporter, Hub, HubError, Privacy, connect_hub
+from librebots.kit import (
+    BotInfo,
+    Catalog,
+    CommandMentions,
+    Config,
+    ConfigError,
+    GuildReporter,
+    Hub,
+    HubError,
+    Privacy,
+    connect_hub,
+)
 
 from starboard.app import EXTENSIONS, build_bot
 
@@ -47,6 +58,7 @@ def main(argv: list[str]) -> int:
     registry.register_value(Hub, hub)
     registry.register_value(GuildReporter, GuildReporter(hub))
     registry.register_value(Privacy, privacy)
+    registry.register_value(CommandMentions, CommandMentions(bot.rest))
     registry.register_value(
         BotInfo,
         BotInfo(

@@ -12,7 +12,7 @@ dependencies = [
     "hikari-lightbulb>=3.2.7",
     "hikari-risa>=1.4.0",
     "librebots-hub>=0.2.0",
-    "librebots-kit>=0.2.0",
+    "librebots-kit>=0.3.0",
 ]
 
 [project.urls]
