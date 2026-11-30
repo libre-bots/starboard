@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import logging
+from http import HTTPStatus
+from unittest.mock import create_autospec
+
+import hikari
+import lightbulb
+import msgspec
+import pytest
+from hikari.internal import routes
+from librebots.kit import Config
+
+from starboard.app import EXTENSIONS
+from starboard.setup import ASSETS, register_commands_and_set_profile
+
+
+class Discord:
+    def __init__(self) -> None:
+        self.bot = create_autospec(hikari.GatewayBot, instance=True)
+        self.rest = create_autospec(hikari.impl.RESTClientImpl, instance=True)
+        self.bot.rest = self.rest
+        self.client = create_autospec(lightbulb.Client, instance=True)
+
+
+async def test_the_step_registers_the_commands_and_sets_the_profile(config: Config) -> None:
+    discord = Discord()
+
+    await register_commands_and_set_profile(config, discord.bot, discord.client)
+
+    discord.client.load_extensions.assert_awaited_once_with(*EXTENSIONS)
+    discord.client.sync_application_commands.assert_awaited_once_with()
+    discord.rest.edit_my_user.assert_awaited_once_with(avatar=ASSETS / "avatar.png", banner=ASSETS / "banner.gif")
+    discord.rest.start.assert_called_once_with()
+    discord.rest.close.assert_awaited_once_with()
+
+
+async def test_apply_profile_off_leaves_the_profile_alone(config: Config) -> None:
+    discord = Discord()
+    without_profile = msgspec.structs.replace(config, apply_profile=False)
+
+    await register_commands_and_set_profile(without_profile, discord.bot, discord.client)
+
+    discord.client.sync_application_commands.assert_awaited_once_with()
+    discord.rest.edit_my_user.assert_not_awaited()
+
+
+async def test_a_long_rate_limit_only_warns(config: Config, caplog: pytest.LogCaptureFixture) -> None:
+    discord = Discord()
+    discord.rest.edit_my_user.side_effect = hikari.RateLimitTooLongError(
+        route=routes.PATCH_MY_USER.compile(),
+        is_global=False,
+        retry_after=900,
+        max_retry_after=300,
+        reset_at=0,
+        limit=None,
+        period=None,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="starboard.setup"):
+        await register_commands_and_set_profile(config, discord.bot, discord.client)
+
+    assert "allows the next profile change in 900 seconds" in caplog.text
+    discord.rest.close.assert_awaited_once_with()
+
+
+async def test_any_other_error_fails_the_step(config: Config) -> None:
+    discord = Discord()
+    discord.rest.edit_my_user.side_effect = hikari.InternalServerError(
+        url="https://discord.com/api/v10/users/@me", status=HTTPStatus.INTERNAL_SERVER_ERROR, headers={}, raw_body=b""
+    )
+
+    with pytest.raises(hikari.InternalServerError):
+        await register_commands_and_set_profile(config, discord.bot, discord.client)
+    discord.rest.close.assert_awaited_once_with()

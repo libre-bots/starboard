@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: hub
+      POSTGRES_DB: hub
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  hub:
+    image: ghcr.io/libre-bots/hub:0.2.0
+    environment:
+      DATABASE_URL: postgres://hub:hub@postgres:5432/hub?sslmode=disable
+      HUB_BOT_TOKENS: starboard=1ebdd9d8aabe0e5a811d4e1ee6c0e4ca448eba5eb7581341590b2043d7d4bb47
+    stop_grace_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  setup:
+    build: .
+    entrypoint: ["python", "-m", "starboard.setup"]
+    environment: &bot-environment
+      DISCORD_TOKEN_FILE: /run/secrets/discord_token
+      HUB_ADDRESS: hub:50051
+      HUB_TOKEN: starboard-dev-token
+      HUB_TLS: "false"
+      OPERATOR_NAME: Development
+      OPERATOR_CONTACT: dev@example.org
+      PRIVACY_POLICY_URL: https://example.org/privacy
+      APPLY_PROFILE: "false"
+    secrets:
+      - discord_token
+    restart: "no"
+
+  bot:
+    build: .
+    environment: *bot-environment
+    secrets:
+      - discord_token
+    depends_on:
+      hub:
+        condition: service_healthy
+
+secrets:
+  discord_token:
+    file: ./secrets/discord_token
+
+volumes:
+  postgres-data:
