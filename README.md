@@ -41,8 +41,9 @@ mise install
   which `python -m starboard.setup` needs outside Docker. The image downloads them when it is built, at the commit
   named by `BRAND_COMMIT` in the `Dockerfile`.
 
-To try the bot, put a Discord bot token into `secrets/discord_token` (the folder is not part of the repository) and
-start Postgres, the hub, the set-up step and the bot:
+To try the bot, put the token of a test bot into `secrets/discord_token` (the folder is not part of the repository)
+and start Postgres, the hub, the set-up step and the bot. `compose.yaml` turns `APPLY_PROFILE` off, so the test bot
+keeps its own avatar and banner.
 
 ```sh
 docker compose up --build

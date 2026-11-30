@@ -34,6 +34,7 @@ services:
       OPERATOR_NAME: Development
       OPERATOR_CONTACT: dev@example.org
       PRIVACY_POLICY_URL: https://example.org/privacy
+      APPLY_PROFILE: "false"
     secrets:
       - discord_token
     restart: "no"
