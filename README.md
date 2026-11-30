@@ -18,7 +18,7 @@ The bot and its set-up step read the same environment variables:
 | `OPERATOR_NAME`, `OPERATOR_CONTACT` | Who runs this instance, shown in `/info` and `/privacy` |
 | `PRIVACY_POLICY_URL`, `SUPPORT_URL` | Links shown in `/info` and `/privacy`; the support link is optional |
 | `SHARD_IDS`, `SHARD_COUNT` | The shards this process runs; both unset means all of them |
-| `REST_URL` | Another base URL for Discord's REST API, optional |
+| `REST_URL` | Another base URL for Discord's REST API, such as a proxy, optional. It receives the bot's token, so use `https` unless it is inside your own network |
 | `LOG_LEVEL` | `DEBUG`, `INFO` (the default), `WARNING`, `ERROR`, `CRITICAL` or `TRACE_HIKARI` |
 | `APPLY_PROFILE` | `false` keeps the bot's avatar and banner as they are; the default is `true` |
 

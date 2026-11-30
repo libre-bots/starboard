@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator
+from unittest.mock import create_autospec
 
 import pytest
 from conftest import ENVIRONMENT
+from librebots.kit import HubUnavailableError, connect_hub
 
 from starboard import __main__ as bot_main
 
@@ -46,7 +48,8 @@ def test_a_hub_that_cannot_be_reached_stops_the_start(
 ) -> None:
     for name, value in ENVIRONMENT.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.setattr(bot_main, "HUB_TIMEOUT", 0.5)
+    connect = create_autospec(connect_hub, side_effect=HubUnavailableError("the hub did not answer"))
+    monkeypatch.setattr(bot_main, "connect_hub", connect)
 
     with caplog.at_level(logging.ERROR, logger="starboard"):
         assert bot_main.main([]) == 1

@@ -74,8 +74,9 @@ reviews:
         flag logging or storing message contents, user names or tokens.
     - path: "tests/**"
       instructions: >-
-        Tests never reach Discord or a running hub; Discord and the hub are replaced by create_autospec mocks of
-        hikari's and kit's types. Flag sleeps used for synchronisation and tests that only assert that a call did
+        Tests never reach Discord or a running hub. Where a test needs either, it uses create_autospec mocks of
+        hikari's and kit's types; hikari objects that open no connection, such as a GatewayBot that is never
+        started, may be real. Flag sleeps used for synchronisation and tests that only assert that a call did
         not raise.
     - path: "Dockerfile"
       instructions: >-
