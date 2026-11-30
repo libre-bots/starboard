@@ -3,7 +3,12 @@
 The starboard bot of Libre Bots. It is built with hikari, lightbulb and risa on top of
 [kit](https://github.com/libre-bots/kit), and keeps its data in the [hub](https://github.com/libre-bots/hub).
 
-So far the bot connects to the hub and offers `/info` and `/privacy`. Starboards themselves come next.
+So far the bot offers `/info` and `/privacy`, and members who may manage a server set the board up with
+`/starboard setup` (channel, emoji, how many reactions a message needs) or switch it off with `/starboard reset`.
+Posting starred messages comes next.
+
+In the board channel the bot needs View Channel, Send Messages, Read Message History, Add Reactions and Attach Files;
+`/starboard setup` names the ones it misses.
 
 ## Running it
 

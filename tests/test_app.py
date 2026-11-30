@@ -1,20 +1,23 @@
 from __future__ import annotations
 
 import hikari
+import lightbulb
 from librebots.kit import Config
 
 from starboard.app import EXTENSIONS, build_bot
 
 
-async def test_info_privacy_and_guild_reporting_are_loaded(config: Config) -> None:
+async def test_the_commands_and_guild_reporting_are_loaded(config: Config) -> None:
     bot, client, _ = build_bot(config, sync_commands=False)
 
     await client.load_extensions(*EXTENSIONS)
 
-    assert {command.__module__ for command in client.registered_commands} == {
+    commands = client.registered_commands
+    assert {command.__module__ for command in commands if not isinstance(command, lightbulb.Group)} == {
         "librebots.kit.ext.info",
         "librebots.kit.ext.privacy",
     }
+    assert [group.extension for group in commands if isinstance(group, lightbulb.Group)] == ["starboard.ext.board"]
     assert bot.event_manager.get_listeners(hikari.GuildJoinEvent)
     assert bot.event_manager.get_listeners(hikari.GuildLeaveEvent)
 
