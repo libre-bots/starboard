@@ -26,8 +26,10 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         self.updates: list[starboard_pb2.UpdateSettingsRequest] = []
         self.emojis: list[starboard_pb2.SetEmojisRequest] = []
         self.resets: list[starboard_pb2.ResetSettingsRequest] = []
+        self.configs: dict[int, starboard_pb2.Config] = {}
         self.unregistered: set[int] = set()
         self.refusal: str | None = None
+        self.unavailable = False
 
     async def WatchConfig(
         self,
@@ -49,7 +51,7 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         request: starboard_pb2.GetConfigRequest,
         context: grpc.aio.ServicerContext[starboard_pb2.GetConfigRequest, Awaitable[starboard_pb2.GetConfigResponse]],
     ) -> starboard_pb2.GetConfigResponse:
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not read single configs yet")
+        return starboard_pb2.GetConfigResponse(config=self.configs.get(request.guild_id))
 
     async def SetTiers(
         self,
@@ -89,6 +91,8 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         ],
     ) -> starboard_pb2.ResetSettingsResponse:
         self.resets.append(request)
+        if self.unavailable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
         return starboard_pb2.ResetSettingsResponse()
 
 

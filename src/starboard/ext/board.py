@@ -13,11 +13,12 @@ import lightbulb
 import risa
 from emoji import EMOJI_DATA, STATUS
 from google.protobuf.field_mask_pb2 import FieldMask
-from librebots.kit import BotInfo, Catalog, CommandMentions, GuildReporter, HubRequestError, call_hub
+from librebots.kit import BotInfo, Catalog, CommandMentions, GuildReporter, HubError, HubRequestError, call_hub
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_UP,
     BoardEmoji,
     Emoji,
+    GetConfigRequest,
     ResetSettingsRequest,
     SetEmojisRequest,
     Settings,
@@ -30,8 +31,10 @@ __all__ = ["loader"]
 
 _LOGGER = logging.getLogger(__name__)
 _RED = 0xE24B4A
-# The reset click is answered without a defer, so its call must end within Discord's three seconds.
+# /starboard reset answers without a defer, so its call must end within Discord's three seconds.
 _HUB_TIMEOUT = 2
+_RESET_MODAL = "starboard-reset"
+_TYPED_NAME = "typed-name"
 # What the bot needs in the board channel to post, react and upload, with the text that names each permission.
 _BOARD_PERMISSIONS = {
     hikari.Permissions.VIEW_CHANNEL: "starboard-permission-view-channel",
@@ -210,9 +213,26 @@ class _Reset(
         self,
         ctx: lightbulb.Context,
         views: risa.Client = lightbulb.di.INJECTED,
+        configs: ConfigServiceStub = lightbulb.di.INJECTED,
         catalog: Catalog = lightbulb.di.INJECTED,
+        info: BotInfo = lightbulb.di.INJECTED,
     ) -> None:
-        question = _ResetQuestion(locale=str(ctx.interaction.locale), catalog=catalog)
+        guild_id = ctx.guild_id
+        if guild_id is None:
+            raise RuntimeError("/starboard reset runs in servers only")
+        locale = ctx.interaction.locale
+        found = await call_hub(
+            "GetConfig", configs.GetConfig(GetConfigRequest(guild_id=guild_id), timeout=_HUB_TIMEOUT)
+        )
+        if not found.HasField("config"):
+            nothing = ui.Container(
+                ui.TextDisplay(f"### {catalog.text(locale, 'starboard-reset-none.title')}"),
+                ui.TextDisplay(catalog.text(locale, "starboard-reset-none")),
+                accent_color=info.accent_color,
+            )
+            await ctx.respond(**ui.render(nothing), ephemeral=True)
+            return
+        question = _ResetQuestion(locale=str(locale), catalog=catalog)
         await ctx.respond(**await views.build(question), ephemeral=True)
 
 
@@ -228,9 +248,10 @@ class _ResetQuestion(risa.View):
         return ui.Container(
             ui.TextDisplay(f"### {catalog.text(locale, 'starboard-reset.title')}"),
             ui.TextDisplay(catalog.text(locale, "starboard-reset")),
+            ui.TextDisplay(catalog.text(locale, "starboard-reset.warning")),
             ui.Row(
                 ui.Button(
-                    self.reset_board,
+                    self.open_reset_modal,
                     label=catalog.text(locale, "starboard-reset.confirm"),
                     style=hikari.ButtonStyle.DANGER,
                 ),
@@ -244,29 +265,16 @@ class _ResetQuestion(risa.View):
         )
 
     @risa.handler
-    async def reset_board(
-        self,
-        ctx: risa.ComponentContext,
-        configs: ConfigServiceStub = risa.INJECTED,
-        mentions: CommandMentions = risa.INJECTED,
-        catalog: Catalog = risa.INJECTED,
-        info: BotInfo = risa.INJECTED,
-    ) -> None:
-        guild_id = ctx.interaction.guild_id
-        if guild_id is None:
+    async def open_reset_modal(self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED) -> None:
+        guild = ctx.interaction.get_guild() or await ctx.interaction.fetch_guild()
+        if guild is None:
             raise RuntimeError("/starboard reset runs in servers only")
-        await call_hub(
-            "ResetSettings", configs.ResetSettings(ResetSettingsRequest(guild_id=guild_id), timeout=_HUB_TIMEOUT)
-        )
         locale = ctx.interaction.locale
-        done = catalog.text(locale, "starboard-reset-done", setup=mentions.mention("starboard setup"))
-        await ctx.edit(
-            ui.Container(
-                ui.TextDisplay(f"### {catalog.text(locale, 'starboard-reset-done.title')}"),
-                ui.TextDisplay(done),
-                accent_color=info.accent_color,
-            )
+        field = hikari.impl.ModalActionRowBuilder().add_text_input(
+            _TYPED_NAME, catalog.text(locale, "starboard-reset.input"), placeholder=guild.name, max_length=100
         )
+        title = catalog.text(locale, "starboard-reset.modal")
+        await ctx.interaction.create_modal_response(title, _RESET_MODAL, components=[field])
 
     @risa.handler
     async def keep_board(
@@ -280,6 +288,53 @@ class _ResetQuestion(risa.View):
                 accent_color=info.accent_color,
             )
         )
+
+
+@loader.listener(hikari.ModalInteractionCreateEvent)
+async def _reset_after_the_typed_name(
+    event: hikari.ModalInteractionCreateEvent,
+    configs: ConfigServiceStub = lightbulb.di.INJECTED,
+    mentions: CommandMentions = lightbulb.di.INJECTED,
+    catalog: Catalog = lightbulb.di.INJECTED,
+    info: BotInfo = lightbulb.di.INJECTED,
+) -> None:
+    interaction = event.interaction
+    if interaction.custom_id != _RESET_MODAL:
+        return
+    locale = interaction.locale
+    guild = interaction.get_guild() or await interaction.fetch_guild()
+    typed = next(
+        (field.value for row in interaction.components for field in row.components if field.custom_id == _TYPED_NAME),
+        "",
+    )
+    if guild is None or typed.strip().casefold() != guild.name.casefold():
+        mismatch = catalog.text(locale, "starboard-reset.mismatch")
+        await interaction.create_initial_response(
+            hikari.ResponseType.MESSAGE_CREATE,
+            **ui.render(_refusal(catalog, locale, "starboard-reset-not-reset", mismatch)),
+            flags=hikari.MessageFlag.EPHEMERAL,
+        )
+        return
+
+    # The question stays on screen while the hub resets, and Discord drops an answer that comes after three seconds.
+    await interaction.create_initial_response(hikari.ResponseType.DEFERRED_MESSAGE_UPDATE)
+    try:
+        await call_hub(
+            "ResetSettings", configs.ResetSettings(ResetSettingsRequest(guild_id=guild.id), timeout=_HUB_TIMEOUT)
+        )
+    except HubError as exc:
+        # A call that ran out of time may still have been carried out, so the answer must not say nothing happened.
+        _LOGGER.warning("Could not confirm the reset of guild %s: %s", guild.id, exc)
+        unconfirmed = catalog.text(locale, "starboard-reset-unconfirmed", reset=mentions.mention("starboard reset"))
+        finished = _refusal(catalog, locale, "starboard-reset-unconfirmed", unconfirmed)
+    else:
+        done = catalog.text(locale, "starboard-reset-done", setup=mentions.mention("starboard setup"))
+        finished = ui.Container(
+            ui.TextDisplay(f"### {catalog.text(locale, 'starboard-reset-done.title')}"),
+            ui.TextDisplay(done),
+            accent_color=info.accent_color,
+        )
+    await interaction.edit_initial_response(**ui.render(finished))
 
 
 # Resolving risa's client while the extension loads would freeze the registry before the bot is done with it.

@@ -57,12 +57,22 @@ starboard-permission-read-message-history = Nachrichtenverlauf anzeigen
 starboard-permission-add-reactions = Reaktionen hinzufügen
 starboard-permission-attach-files = Dateien anhängen
 
-starboard-reset = Damit schaltest du das Starboard aus und löschst alle seine Einstellungen. Posts, die schon auf dem Board sind, bleiben.
+starboard-reset = Damit schaltest du das Starboard aus und löschst seine Einstellungen: den Board-Kanal, das Emoji und wie viele Reaktionen eine Nachricht braucht.
     .title = Starboard zurücksetzen?
-    .confirm = Zurücksetzen
-    .cancel = Behalten
+    .warning = Das lässt sich nicht rückgängig machen. Posts, die schon auf dem Board sind, bleiben.
+    .confirm = Starboard zurücksetzen
+    .cancel = Abbrechen
+    .modal = Starboard zurücksetzen
+    .input = Gib zur Bestätigung den Servernamen ein
+    .mismatch = Der Name passt nicht zu diesem Server, deshalb bleibt das Starboard, wie es ist.
+starboard-reset-none = Dieser Server hat kein Starboard, das sich zurücksetzen ließe.
+    .title = Nichts zurückzusetzen
+starboard-reset-not-reset =
+    .title = Nichts zurückgesetzt
 starboard-reset-done = Das Starboard ist aus und seine Einstellungen sind gelöscht. Mit { $setup } richtest du es wieder ein.
     .title = Starboard zurückgesetzt
+starboard-reset-unconfirmed = Ich konnte meine Daten nicht erreichen, um das abzuschließen, und weiß deshalb nicht, ob zurückgesetzt wurde. Prüfe es in einer Minute mit { $reset }.
+    .title = Zurücksetzen nicht bestätigt
 starboard-reset-kept = Nichts wurde geändert.
     .title = Starboard bleibt
 

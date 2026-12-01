@@ -15,6 +15,7 @@ from librebots.kit import LOCALES, BotInfo, Catalog, CommandMentions, GuildRepor
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_UP,
     BoardEmoji,
+    Config,
     Emoji,
     ResetSettingsRequest,
     SetEmojisRequest,
@@ -60,6 +61,16 @@ class Screen:
                 self.buttons.update({button["label"]: button for button in child["components"]})
 
 
+class Modal:
+    def __init__(self, interaction: Any) -> None:
+        call = interaction.create_modal_response.await_args
+        assert call is not None
+        self.title, self.custom_id = call.args[:2]
+        (row,) = call.kwargs["components"]
+        payload, _ = row.build()
+        (self.field,) = payload["components"]
+
+
 def role(role_id: hikari.Snowflake, permissions: hikari.Permissions) -> hikari.Role:
     found = create_autospec(hikari.Role, instance=True)
     found.id = role_id
@@ -95,10 +106,12 @@ class Board:
         self.member = create_autospec(hikari.Member, instance=True)
         self.member.role_ids = [GUILD]
         self.cache.get_member.return_value = self.member
-        guild = create_autospec(hikari.GatewayGuild, instance=True)
-        guild.preferred_locale = hikari.Locale.DE
-        guild.member_count = 12
-        self.cache.get_guild.return_value = guild
+        self.guild = create_autospec(hikari.GatewayGuild, instance=True)
+        self.guild.id = GUILD
+        self.guild.name = "Starboard Test"
+        self.guild.preferred_locale = hikari.Locale.DE
+        self.guild.member_count = 12
+        self.cache.get_guild.return_value = self.guild
         self.app: hikari.GatewayBot = app
 
         self.client = lightbulb.client_from_app(
@@ -154,20 +167,42 @@ class Board:
         assert call.kwargs["flags"] == hikari.MessageFlag.EPHEMERAL
         return Screen(call.kwargs["components"])
 
-    async def click(self, screen: Screen, label: str) -> Screen:
+    async def click(self, screen: Screen, label: str) -> Any:
         interaction = create_autospec(hikari.ComponentInteraction, instance=True)
         interaction.custom_id = screen.buttons[label]["custom_id"]
         interaction.guild_id = GUILD
+        interaction.get_guild.return_value = self.guild
         interaction.locale = hikari.Locale.EN_US
         self.rest.create_interaction_response.reset_mock()
         shard = create_autospec(hikari.api.GatewayShard, instance=True)
         await self.events.dispatch(
             hikari.ComponentInteractionCreateEvent(shard=shard, interaction=interaction), return_tasks=True
         )
+        return interaction
+
+    def updated_screen(self) -> Screen:
         call = self.rest.create_interaction_response.await_args
         assert call is not None
         assert call.args[2] == hikari.ResponseType.MESSAGE_UPDATE
         return Screen(call.kwargs["components"])
+
+    async def submit(self, modal: Modal, typed: str) -> Any:
+        interaction = create_autospec(hikari.ModalInteraction, instance=True)
+        interaction.custom_id = modal.custom_id
+        text_input = hikari.TextInputComponent(
+            type=hikari.ComponentType.TEXT_INPUT, id=2, custom_id=modal.field["custom_id"], value=typed
+        )
+        interaction.components = [
+            hikari.ModalActionRowComponent(type=hikari.ComponentType.ACTION_ROW, id=1, components=[text_input])
+        ]
+        interaction.guild_id = GUILD
+        interaction.get_guild.return_value = self.guild
+        interaction.locale = hikari.Locale.EN_US
+        shard = create_autospec(hikari.api.GatewayShard, instance=True)
+        await self.events.dispatch(
+            hikari.ModalInteractionCreateEvent(shard=shard, interaction=interaction), return_tasks=True
+        )
+        return interaction
 
     def interaction(
         self, subcommand: str, options: list[hikari.CommandInteractionOption], locale: hikari.Locale
@@ -239,7 +274,9 @@ async def test_setup_defaults_to_three_stars(board: Board, hub: tuple[FakeConfig
     assert screen.texts == ["### Starboard eingerichtet", "Eine Nachricht kommt nach <#200>, sobald sie 3 ⭐ hat."]
 
 
-@pytest.mark.parametrize(("typed", "stored"), [("⭐\ufe0f", "⭐"), ("❤", "❤\ufe0f"), ("❤\ufe0f", "❤\ufe0f"), (" 👍🏽 ", "👍🏽")])
+@pytest.mark.parametrize(
+    ("typed", "stored"), [("⭐\ufe0f", "⭐"), ("❤", "❤\ufe0f"), ("❤\ufe0f", "❤\ufe0f"), (" 👍🏽 ", "👍🏽")]
+)
 async def test_setup_stores_the_form_discord_uses(
     board: Board, hub: tuple[FakeConfigService, ConfigServiceStub], typed: str, stored: str
 ) -> None:
@@ -352,29 +389,91 @@ async def test_setup_explains_a_refused_setting(board: Board, hub: tuple[FakeCon
     assert fake.emojis == []
 
 
-async def test_reset_deletes_the_config_after_the_click(
+def a_board_in(fake: FakeConfigService) -> None:
+    fake.configs[GUILD] = Config(settings=Settings(guild_id=GUILD, enabled=True, channel_id=CHANNEL, required=3))
+
+
+async def test_reset_says_when_there_is_no_board(
     board: Board, hub: tuple[FakeConfigService, ConfigServiceStub]
 ) -> None:
     fake, _ = hub
 
-    question = await board.reset()
-    assert fake.resets == []
-    assert question.texts[0] == "### Reset the starboard?"
-    done = await board.click(question, "Reset")
+    screen = await board.reset()
 
+    assert screen.texts == ["### Nothing to reset", "This server has no starboard to reset."]
+    assert screen.buttons == {}
+    assert fake.resets == []
+
+
+async def test_reset_asks_for_the_server_name_before_it_deletes(
+    board: Board, hub: tuple[FakeConfigService, ConfigServiceStub]
+) -> None:
+    fake, _ = hub
+    a_board_in(fake)
+
+    question = await board.reset()
+    modal = Modal(await board.click(question, "Reset the starboard"))
+    assert fake.resets == []
+    submitted = await board.submit(modal, "  starboard TEST ")
+
+    assert question.texts[0] == "### Reset the starboard?"
+    assert question.texts[2] == "This can't be undone. Posts already on the board stay."
+    assert question.accent == 0xE24B4A
+    assert (modal.title, modal.field["placeholder"]) == ("Reset the starboard", "Starboard Test")
     assert fake.resets == [ResetSettingsRequest(guild_id=GUILD)]
-    assert done.texts == [
+    deferred = submitted.create_initial_response.await_args
+    assert deferred is not None
+    assert deferred.args[0] == hikari.ResponseType.DEFERRED_MESSAGE_UPDATE
+    edited = submitted.edit_initial_response.await_args
+    assert edited is not None
+    assert Screen(edited.kwargs["components"]).texts == [
         "### Starboard reset",
         "The starboard is off and its settings are gone. Use </starboard setup:900> to set it up again.",
     ]
 
 
-async def test_reset_keeps_the_config_when_asked_to(
+async def test_reset_keeps_the_board_when_the_name_does_not_match(
     board: Board, hub: tuple[FakeConfigService, ConfigServiceStub]
 ) -> None:
     fake, _ = hub
+    a_board_in(fake)
 
-    kept = await board.click(await board.reset(), "Keep it")
+    modal = Modal(await board.click(await board.reset(), "Reset the starboard"))
+    submitted = await board.submit(modal, "Starboard")
 
     assert fake.resets == []
-    assert kept.texts == ["### Starboard kept", "Nothing changed."]
+    answer = submitted.create_initial_response.await_args
+    assert answer is not None
+    assert answer.args[0] == hikari.ResponseType.MESSAGE_CREATE
+    assert answer.kwargs["flags"] == hikari.MessageFlag.EPHEMERAL
+    assert Screen(answer.kwargs["components"]).texts == [
+        "### Nothing reset",
+        "The name doesn't match this server's, so the starboard stays as it is.",
+    ]
+
+
+async def test_reset_does_not_claim_a_result_it_could_not_confirm(
+    board: Board, hub: tuple[FakeConfigService, ConfigServiceStub]
+) -> None:
+    fake, _ = hub
+    a_board_in(fake)
+    fake.unavailable = True
+
+    modal = Modal(await board.click(await board.reset(), "Reset the starboard"))
+    submitted = await board.submit(modal, "Starboard Test")
+
+    edited = submitted.edit_initial_response.await_args
+    assert edited is not None
+    assert Screen(edited.kwargs["components"]).texts[0] == "### Reset not confirmed"
+
+
+async def test_reset_keeps_the_board_when_cancelled(
+    board: Board, hub: tuple[FakeConfigService, ConfigServiceStub]
+) -> None:
+    fake, _ = hub
+    a_board_in(fake)
+
+    await board.click(await board.reset(), "Cancel")
+
+    assert fake.resets == []
+    assert board.updated_screen().texts == ["### Starboard kept", "Nothing changed."]

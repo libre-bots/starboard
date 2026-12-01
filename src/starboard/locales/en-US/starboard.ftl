@@ -57,12 +57,22 @@ starboard-permission-read-message-history = Read Message History
 starboard-permission-add-reactions = Add Reactions
 starboard-permission-attach-files = Attach Files
 
-starboard-reset = This switches the starboard off and deletes all its settings. Posts already on the board stay.
+starboard-reset = This switches the starboard off and deletes its settings: the board channel, the emoji and how many reactions a message needs.
     .title = Reset the starboard?
-    .confirm = Reset
-    .cancel = Keep it
+    .warning = This can't be undone. Posts already on the board stay.
+    .confirm = Reset the starboard
+    .cancel = Cancel
+    .modal = Reset the starboard
+    .input = Type the server's name to confirm
+    .mismatch = The name doesn't match this server's, so the starboard stays as it is.
+starboard-reset-none = This server has no starboard to reset.
+    .title = Nothing to reset
+starboard-reset-not-reset =
+    .title = Nothing reset
 starboard-reset-done = The starboard is off and its settings are gone. Use { $setup } to set it up again.
     .title = Starboard reset
+starboard-reset-unconfirmed = I couldn't reach my data to finish, so I don't know whether the starboard was reset. Check again with { $reset } in a minute.
+    .title = Reset not confirmed
 starboard-reset-kept = Nothing changed.
     .title = Starboard kept
 
