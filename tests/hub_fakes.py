@@ -20,9 +20,11 @@ type WatchItem = starboard_pb2.WatchConfigResponse | grpc.StatusCode | None
 class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
     """The hub's ConfigService as the tests script it.
 
-    `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does. Each `WatchConfig`
-    stream shows up in `streams` as a queue: the test puts messages into it, a status code to end the stream with that
-    error, or `None` to end it normally.
+    `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does, and `UpdateSettings`
+    changes the masked settings of that config. Both refuse a guild in `unregistered` once with
+    `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right after. Each `WatchConfig` stream shows up in
+    `streams` as a queue: the test puts messages into it, a status code to end the stream with that error, or `None`
+    to end it normally.
     """
 
     def __init__(self) -> None:
@@ -56,6 +58,9 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         request: starboard_pb2.GetConfigRequest,
         context: grpc.aio.ServicerContext[starboard_pb2.GetConfigRequest, Awaitable[starboard_pb2.GetConfigResponse]],
     ) -> starboard_pb2.GetConfigResponse:
+        if request.guild_id in self.unregistered:
+            self.unregistered.discard(request.guild_id)
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
         config = self.configs.setdefault(request.guild_id, default_config(request.guild_id))
         return starboard_pb2.GetConfigResponse(config=config)
 
@@ -79,7 +84,10 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
             await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
         if self.refusal is not None:
             await abort_with_reason(context, grpc.StatusCode.INVALID_ARGUMENT, self.refusal)
-        return starboard_pb2.UpdateSettingsResponse(config=starboard_pb2.Config(settings=request.settings))
+        guild_id = request.settings.guild_id
+        config = self.configs.setdefault(guild_id, default_config(guild_id))
+        request.update_mask.MergeMessage(request.settings, config.settings)
+        return starboard_pb2.UpdateSettingsResponse(config=config)
 
     async def SetEmojis(
         self,
@@ -99,6 +107,8 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         self.resets.append(request)
         if self.unavailable:
             await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
+        if not request.fields:
+            self.configs.pop(request.guild_id, None)
         return starboard_pb2.ResetSettingsResponse()
 
 

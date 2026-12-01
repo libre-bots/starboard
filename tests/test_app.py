@@ -33,7 +33,12 @@ async def test_the_settings_group_is_named_in_english_and_german(config: Config)
     subcommands = {option.name: option for option in built.options}
     assert (built.name, built.name_localizations[hikari.Locale.DE]) == ("settings", "einstellungen")
     assert subcommands["reset"].name_localizations[hikari.Locale.DE] == "zurücksetzen"
-    for named in (built, *subcommands.values()):
+    board_options = {option.name: option for option in subcommands["board"].options or ()}
+    assert {name: option.name_localizations[hikari.Locale.DE] for name, option in board_options.items()} == {
+        "channel": "kanal",
+        "active": "aktiv",
+    }
+    for named in (built, *subcommands.values(), *board_options.values()):
         assert set(named.description_localizations) == {hikari.Locale.EN_US, hikari.Locale.DE}
 
 

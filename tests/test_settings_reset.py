@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import hikari
-from librebots.starboard.v1.starboard_pb2 import ResetSettingsRequest
-from settings_bot import GUILD, FakeHub, Modal, Screen, SettingsBot
+from librebots.starboard.v1.starboard_pb2 import Config, ResetSettingsRequest, Settings
+from settings_bot import CHANNEL, GUILD, FakeHub, Modal, Screen, SettingsBot
 
 
 async def test_reset_asks_for_the_server_name_before_it_deletes(bot: SettingsBot, hub: FakeHub) -> None:
@@ -36,6 +36,17 @@ async def test_reset_done_mentions_settings_board(bot: SettingsBot) -> None:
         "### Starboard reset",
         "The starboard is off and its settings are gone. Use </settings board:900> to set it up again.",
     ]
+
+
+async def test_board_starts_over_after_a_reset(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = Config(settings=Settings(guild_id=GUILD, enabled=True, channel_id=CHANNEL, required=5))
+
+    modal = Modal(await bot.click(await bot.command("reset"), "Reset the starboard"))
+    await bot.submit(modal, "Starboard Test")
+    screen = await bot.command("board")
+
+    assert screen.texts == ["### Board", "Channel: none", "Active: no"]
 
 
 async def test_reset_keeps_the_board_when_the_name_does_not_match(bot: SettingsBot, hub: FakeHub) -> None:
