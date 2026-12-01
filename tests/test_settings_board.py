@@ -15,6 +15,7 @@ CHOSEN_CHANNEL = hikari.CommandInteractionOption(
 )
 ON = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=True, options=None)
 OFF = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=False, options=None)
+ALL_FIVE = "View Channel, Send Messages, Read Message History, Add Reactions, Attach Files"
 
 
 def overwrite(allow: hikari.Permissions, deny: hikari.Permissions) -> hikari.PermissionOverwrite:
@@ -154,9 +155,55 @@ async def test_board_switches_off_without_checks(bot: SettingsBot, hub: FakeHub)
         "### Board",
         "Channel: <#200>",
         "Active: no",
-        "I'm missing these permissions in <#200>: "
-        "View Channel, Send Messages, Read Message History, Add Reactions, Attach Files",
+        f"I'm missing these permissions in <#200>: {ALL_FIVE}",
     ]
+
+
+async def test_board_page_warns_when_the_board_channel_is_gone(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    a_board_in(configs, enabled=True)
+    bot.cache.get_guild_channel.return_value = None
+
+    screen = await bot.command("board")
+
+    assert screen.texts == [
+        "### Board",
+        "Channel: <#200>",
+        "Active: yes",
+        f"I'm missing these permissions in <#200>: {ALL_FIVE}",
+    ]
+
+
+async def test_board_switches_off_when_the_board_channel_is_gone(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    a_board_in(configs, enabled=True)
+    bot.cache.get_guild_channel.return_value = None
+
+    screen = await bot.command("board", OFF)
+
+    assert configs.updates == [
+        UpdateSettingsRequest(
+            settings=Settings(guild_id=GUILD, enabled=False), update_mask=FieldMask(paths=["enabled"])
+        )
+    ]
+    assert screen.texts == [
+        "### Board",
+        "Channel: <#200>",
+        "Active: no",
+        f"I'm missing these permissions in <#200>: {ALL_FIVE}",
+    ]
+
+
+async def test_board_refuses_switching_on_when_the_board_channel_is_gone(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    a_board_in(configs, enabled=False)
+    bot.cache.get_guild_channel.return_value = None
+
+    screen = await bot.command("board", ON)
+
+    assert screen.accent == 0xE24B4A
+    assert screen.texts == ["### Missing permissions", f"In <#200> I still need these permissions: {ALL_FIVE}."]
+    assert configs.updates == []
 
 
 async def test_a_write_reports_an_unknown_guild_and_tries_again(bot: SettingsBot, hub: FakeHub) -> None:

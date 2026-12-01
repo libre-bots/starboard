@@ -18,10 +18,13 @@ async def missing_board_permissions(
     bot: hikari.GatewayBot, guild_id: hikari.Snowflake, channel_id: hikari.Snowflake
 ) -> list[hikari.Permissions]:
     me = bot.get_me()
-    channel = bot.cache.get_guild_channel(channel_id)
     roles = bot.cache.get_roles_view_for_guild(guild_id)
-    if me is None or channel is None or guild_id not in roles:
-        raise RuntimeError(f"the cache does not hold guild {guild_id} and its channel {channel_id} yet")
+    if me is None or guild_id not in roles:
+        raise RuntimeError(f"the cache does not hold guild {guild_id} yet")
+    channel = bot.cache.get_guild_channel(channel_id)
+    if channel is None:
+        # A channel the cache does not hold was deleted or is hidden from the bot, so it can post nothing there.
+        return list(BOARD_PERMISSIONS)
     member = bot.cache.get_member(guild_id, me) or await bot.rest.fetch_member(guild_id, me)
     own_roles = [role_id for role_id in member.role_ids if role_id != guild_id]
 
