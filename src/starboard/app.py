@@ -13,7 +13,7 @@ EXTENSIONS = (
     "librebots.kit.ext.info",
     "librebots.kit.ext.mentions",
     "librebots.kit.ext.privacy",
-    "starboard.ext.board",
+    "starboard.ext.settings",
 )
 
 

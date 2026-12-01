@@ -8,6 +8,7 @@ import pytest
 from hub_fakes import FakeConfigService, WatchItem, serving
 from librebots.hub.v1.shards_pb2 import ShardSet
 from librebots.starboard.v1.starboard_pb2 import Config, Settings, WatchConfigResponse
+from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 
 from starboard.config_cache import ConfigCache
 
@@ -33,8 +34,8 @@ async def next_stream(fake: FakeConfigService) -> asyncio.Queue[WatchItem]:
 @pytest.fixture
 async def watched() -> AsyncGenerator[tuple[ConfigCache, FakeConfigService]]:
     fake = FakeConfigService()
-    async with serving(fake) as configs:
-        cache = ConfigCache(configs, retry_after=0)
+    async with serving(fake) as hub:
+        cache = ConfigCache(ConfigServiceStub(hub.channel), retry_after=0)
         cache.start([2, 0], 4)
         yield cache, fake
         await cache.close()
