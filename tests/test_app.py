@@ -38,7 +38,18 @@ async def test_the_settings_group_is_named_in_english_and_german(config: Config)
         "channel": "kanal",
         "active": "aktiv",
     }
-    for named in (built, *subcommands.values(), *board_options.values()):
+    counting_options = {option.name: option for option in subcommands["counting"].options or ()}
+    assert subcommands["counting"].name_localizations[hikari.Locale.DE] == "zählen"
+    assert {
+        name: (option.name_localizations[hikari.Locale.DE], option.min_value, option.max_value)
+        for name, option in counting_options.items()
+    } == {
+        "required": ("anzahl", 1, 1000),
+        "remove-at": ("entfernen-ab", 0, 999),
+        "own-reactions": ("eigene-reaktionen", None, None),
+        "bot-messages": ("bot-nachrichten", None, None),
+    }
+    for named in (built, *subcommands.values(), *board_options.values(), *counting_options.values()):
         assert set(named.description_localizations) == {hikari.Locale.EN_US, hikari.Locale.DE}
 
 

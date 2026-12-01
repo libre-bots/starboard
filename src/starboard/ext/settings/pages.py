@@ -9,7 +9,7 @@ from risa import ui
 
 from starboard.ext.settings.checks import BOARD_PERMISSIONS
 
-__all__ = ["RED", "board_page", "refusal"]
+__all__ = ["RED", "board_page", "counting_page", "refusal"]
 
 RED = 0xE24B4A
 
@@ -37,4 +37,22 @@ def board_page(
     if missing:
         names = ", ".join(catalog.text(locale, BOARD_PERMISSIONS[permission]) for permission in missing)
         lines.append(catalog.text(locale, "starboard-board.missing", channel=channel, permissions=names))
+    return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=accent)
+
+
+def counting_page(config: Config, catalog: Catalog, locale: hikari.Locale | str, accent: int) -> ui.Container:
+    settings = config.settings
+    lines = [
+        f"### {catalog.text(locale, 'starboard-counting.title')}",
+        catalog.text(locale, "starboard-counting.required", count=settings.required),
+        catalog.text(locale, "starboard-counting.remove-at", count=settings.remove_at)
+        if settings.HasField("remove_at")
+        else catalog.text(locale, "starboard-counting.remove-at-default", count=settings.required - 1),
+        catalog.text(
+            locale, "starboard-counting.own-reactions" if settings.self_stars else "starboard-counting.no-own-reactions"
+        ),
+        catalog.text(
+            locale, "starboard-counting.no-bot-messages" if settings.filter_bots else "starboard-counting.bot-messages"
+        ),
+    ]
     return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=accent)
