@@ -20,11 +20,11 @@ type WatchItem = starboard_pb2.WatchConfigResponse | grpc.StatusCode | None
 class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
     """The hub's ConfigService as the tests script it.
 
-    `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does, and `UpdateSettings`
-    changes the masked settings of that config. Both refuse a guild in `unregistered` once with
-    `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right after. Each `WatchConfig` stream shows up in
-    `streams` as a queue: the test puts messages into it, a status code to end the stream with that error, or `None`
-    to end it normally.
+    `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does, `UpdateSettings`
+    changes the masked settings of that config, and `SetEmojis` replaces its emojis. All three refuse a guild in
+    `unregistered` once with `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right after; the two writes
+    refuse with the reason in `refusal` when it is set. Each `WatchConfig` stream shows up in `streams` as a queue: the
+    test puts messages into it, a status code to end the stream with that error, or `None` to end it normally.
     """
 
     def __init__(self) -> None:
@@ -95,7 +95,15 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         context: grpc.aio.ServicerContext[starboard_pb2.SetEmojisRequest, Awaitable[starboard_pb2.SetEmojisResponse]],
     ) -> starboard_pb2.SetEmojisResponse:
         self.emojis.append(request)
-        return starboard_pb2.SetEmojisResponse()
+        if request.guild_id in self.unregistered:
+            self.unregistered.discard(request.guild_id)
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
+        if self.refusal is not None:
+            await abort_with_reason(context, grpc.StatusCode.INVALID_ARGUMENT, self.refusal)
+        config = self.configs.setdefault(request.guild_id, default_config(request.guild_id))
+        del config.emojis[:]
+        config.emojis.extend(request.emojis)
+        return starboard_pb2.SetEmojisResponse(config=config)
 
     async def ResetSettings(
         self,

@@ -4,12 +4,12 @@ from collections.abc import Sequence
 
 import hikari
 from librebots.kit import Catalog
-from librebots.starboard.v1.starboard_pb2 import Config
+from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, Config, Emoji
 from risa import ui
 
 from starboard.ext.settings.checks import BOARD_PERMISSIONS
 
-__all__ = ["RED", "board_page", "counting_page", "refusal"]
+__all__ = ["RED", "board_page", "counting_page", "emoji_markup", "emojis_page", "refusal"]
 
 RED = 0xE24B4A
 
@@ -56,3 +56,25 @@ def counting_page(config: Config, catalog: Catalog, locale: hikari.Locale | str,
         ),
     ]
     return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=accent)
+
+
+def emojis_page(config: Config, catalog: Catalog, locale: hikari.Locale | str, accent: int) -> ui.Container:
+    plus = " ".join(
+        emoji_markup(board_emoji.emoji) for board_emoji in config.emojis if board_emoji.kind == EMOJI_KIND_UP
+    )
+    minus = " ".join(
+        emoji_markup(board_emoji.emoji) for board_emoji in config.emojis if board_emoji.kind == EMOJI_KIND_DOWN
+    )
+    none = catalog.text(locale, "starboard-emojis.none")
+    lines = [
+        f"### {catalog.text(locale, 'starboard-emojis.title')}",
+        catalog.text(locale, "starboard-emojis.plus", emojis=plus or none),
+        catalog.text(locale, "starboard-emojis.minus", emojis=minus or none),
+        catalog.text(locale, "starboard-emojis.count", count=len(config.emojis)),
+    ]
+    return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=accent)
+
+
+def emoji_markup(emoji: Emoji) -> str:
+    # Discord draws a custom emoji by its id alone, and the name is not stored.
+    return f"<:e:{emoji.custom_id}>" if emoji.HasField("custom_id") else emoji.unicode

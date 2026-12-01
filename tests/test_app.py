@@ -49,7 +49,19 @@ async def test_the_settings_group_is_named_in_english_and_german(config: Config)
         "own-reactions": ("eigene-reaktionen", None, None),
         "bot-messages": ("bot-nachrichten", None, None),
     }
-    for named in (built, *subcommands.values(), *board_options.values(), *counting_options.values()):
+    emojis_options = {option.name: option for option in subcommands["emojis"].options or ()}
+    assert subcommands["emojis"].name_localizations[hikari.Locale.DE] == "emojis"
+    assert {name: option.name_localizations[hikari.Locale.DE] for name, option in emojis_options.items()} == {
+        "plus": "plus",
+        "minus": "minus",
+    }
+    for named in (
+        built,
+        *subcommands.values(),
+        *board_options.values(),
+        *counting_options.values(),
+        *emojis_options.values(),
+    ):
         assert set(named.description_localizations) == {hikari.Locale.EN_US, hikari.Locale.DE}
 
 

@@ -1,4 +1,4 @@
-"""Adds `/settings` with `board`, `counting`, `language` and `reset` for members who may manage the server.
+"""Adds `/settings` with `board`, `counting`, `emojis`, `language` and `reset` for members who may manage the server.
 
 Needs `hikari.GatewayBot`, `ConfigServiceStub`, `GuildLanguages`, `GuildReporter`, `CommandMentions`, `BotInfo`, a
 risa client and a `Catalog` with kit's and the bot's texts in lightbulb's dependency injection.
@@ -17,6 +17,7 @@ from risa import ui
 # Importing a command module adds its subcommand to the group.
 from starboard.ext.settings import board as board
 from starboard.ext.settings import counting as counting
+from starboard.ext.settings import emojis as emojis
 from starboard.ext.settings.group import settings
 from starboard.ext.settings.pages import refusal
 from starboard.ext.settings.reset import ResetQuestion, reset_after_the_typed_name
