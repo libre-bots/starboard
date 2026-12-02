@@ -53,7 +53,7 @@ async def test_emojis_show_their_page_without_options(bot: SettingsBot, hub: Fak
     screen = await bot.command("emojis")
 
     assert screen.accent == STARBOARD.accent_color
-    assert screen.texts == page("# ⭐ 👍", "# 👎", 3)
+    assert screen.texts == page("> # ⭐ 👍", "> # 👎", 3)
     assert configs.emojis == []
 
 
@@ -62,8 +62,8 @@ async def test_emojis_page_speaks_the_callers_language(bot: SettingsBot) -> None
 
     assert screen.texts == [
         f"# {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
-        "### Plus\n-# Zählen für eine Nachricht\n# ⭐",
-        "### Minus\n-# Zählen gegen eine Nachricht\n*keine*",
+        "### Plus\n-# Zählen für eine Nachricht\n> # ⭐",
+        "### Minus\n-# Zählen gegen eine Nachricht\n> *keine*",
         "-# 1 von 10 Emojis, plus und minus zusammen",
     ]
 
@@ -75,7 +75,7 @@ async def test_emojis_set_plus_and_keep_minus(bot: SettingsBot, hub: FakeHub) ->
     screen = await bot.command("emojis", option("plus", "⭐ 👍"))
 
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up("👍"), down("👎")])]
-    assert screen.texts == page("# ⭐ 👍", "# 👎", 3)
+    assert screen.texts == page("> # ⭐ 👍", "> # 👎", 3)
 
 
 async def test_emojis_set_minus_and_keep_plus(bot: SettingsBot, hub: FakeHub) -> None:
@@ -85,7 +85,7 @@ async def test_emojis_set_minus_and_keep_plus(bot: SettingsBot, hub: FakeHub) ->
     screen = await bot.command("emojis", option("minus", "👎 😐"))
 
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up("👍"), down("👎"), down("😐")])]
-    assert screen.texts == page("# ⭐ 👍", "# 👎 😐", 4)
+    assert screen.texts == page("> # ⭐ 👍", "> # 👎 😐", 4)
 
 
 async def test_emojis_changed_at_once_keep_both_changes(bot: SettingsBot, hub: FakeHub) -> None:
@@ -104,7 +104,7 @@ async def test_emojis_empty_minus_with_a_dash(bot: SettingsBot, hub: FakeHub) ->
     screen = await bot.command("emojis", option("minus", " - "))
 
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐")])]
-    assert screen.texts == page("# ⭐", "*none*", 1)
+    assert screen.texts == page("> # ⭐", "> *none*", 1)
 
 
 @pytest.mark.parametrize(
@@ -156,7 +156,7 @@ async def test_emojis_accept_a_custom_emoji_of_this_server(bot: SettingsBot, hub
 
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, PARTY)
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up(PARTY)])]
-    assert screen.texts[1] == "### Plus\n-# Count for a message\n# ⭐ <:e:400>"
+    assert screen.texts[1] == "### Plus\n-# Count for a message\n> # ⭐ <:e:400>"
 
 
 async def test_emojis_refuse_a_custom_emoji_of_another_server(bot: SettingsBot, hub: FakeHub) -> None:
@@ -322,7 +322,7 @@ async def test_emojis_report_an_unknown_guild_and_try_again(bot: SettingsBot, hu
 
     bot.reporter.joined.assert_awaited_once_with(GUILD, preferred_locale="de", member_count=12)
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("👍"), down("👎")])] * 2
-    assert screen.texts == page("# 👍", "# 👎", 2)
+    assert screen.texts == page("> # 👍", "> # 👎", 2)
 
 
 @pytest.mark.parametrize(

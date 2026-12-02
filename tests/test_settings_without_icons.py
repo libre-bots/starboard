@@ -64,8 +64,8 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Emojis",
             [
                 "# Emojis\n-# The reactions that count for or against a message.",
-                "### Plus\n-# Count for a message\n# ⭐",
-                "### Minus\n-# Count against a message\n*none*",
+                "### Plus\n-# Count for a message\n> # ⭐",
+                "### Minus\n-# Count against a message\n> *none*",
                 "-# 1 of 10 emojis, plus and minus together",
             ],
             ["Change emojis", "Back to overview"],

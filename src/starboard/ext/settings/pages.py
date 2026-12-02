@@ -223,7 +223,7 @@ def emojis_page(
     none = f"*{catalog.text(locale, 'starboard-emojis.none')}*"
     plus, minus = typed_emojis(config, EMOJI_KIND_UP), typed_emojis(config, EMOJI_KIND_DOWN)
     # A heading of nothing but emojis draws them large.
-    plus, minus = f"# {plus}" if plus else none, f"# {minus}" if minus else none
+    plus, minus = f"> # {plus}" if plus else f"> {none}", f"> # {minus}" if minus else f"> {none}"
     plus_hint = catalog.text(locale, "starboard-emojis.plus-hint")
     minus_hint = catalog.text(locale, "starboard-emojis.minus-hint")
     return ui.Container(

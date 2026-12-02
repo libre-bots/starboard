@@ -578,8 +578,8 @@ async def test_emojis_modal_writes_both_lists(bot: SettingsBot, hub: FakeHub, mi
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up(PARTY), up("👍")])]
     assert redrawn(submitted).texts == [
         EMOJIS_HEADER,
-        "### Plus\n-# Count for a message\n# ⭐ <:e:400> 👍",
-        "### Minus\n-# Count against a message\n*none*",
+        "### Plus\n-# Count for a message\n> # ⭐ <:e:400> 👍",
+        "### Minus\n-# Count against a message\n> *none*",
         "-# 3 of 10 emojis, plus and minus together",
     ]
 
