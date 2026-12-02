@@ -118,7 +118,8 @@ class Panel(risa.View):
                 if settings.channel_id and self.channel_name:
                     channel_link = ui.LinkButton(
                         f"https://discord.com/channels/{self.guild_id}/{settings.channel_id}",
-                        label=f"#{self.channel_name}",
+                        # Channel names run to 100 characters, button labels to 80.
+                        label=f"#{self.channel_name}"[:80],
                     )
                 switch = _switch_button(self.switch_board, settings.enabled, catalog, icons, locale)
                 return board_page(

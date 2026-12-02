@@ -18,5 +18,5 @@ assets:
 	mkdir -p src/starboard/assets/emojis
 	curl -fsSL -o src/starboard/assets/avatar.png $(BRAND_URL)/starboard/logo.png
 	curl -fsSL -o src/starboard/assets/banner.gif $(BRAND_URL)/starboard/banner.gif
-	for name in $(SHARED_EMOJIS); do curl -fsSL -o src/starboard/assets/emojis/$$name.png $(BRAND_URL)/emojis/$$name.png; done
-	for name in $(STARBOARD_EMOJIS); do curl -fsSL -o src/starboard/assets/emojis/$$name.png $(BRAND_URL)/starboard/emojis/$$name.png; done
+	for name in $(SHARED_EMOJIS); do curl -fsSL -o src/starboard/assets/emojis/$$name.png $(BRAND_URL)/emojis/$$name.png || exit 1; done
+	for name in $(STARBOARD_EMOJIS); do curl -fsSL -o src/starboard/assets/emojis/$$name.png $(BRAND_URL)/starboard/emojis/$$name.png || exit 1; done
