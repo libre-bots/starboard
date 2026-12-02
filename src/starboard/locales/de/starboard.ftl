@@ -92,7 +92,7 @@ starboard-counting =
     .no-own-reactions = Eigene Reaktionen zählen: nein
     .bot-messages = Bot-Nachrichten auf dem Board: ja
     .no-bot-messages = Bot-Nachrichten auf dem Board: nein
-starboard-counting-remove-at = „Post entfernt bei“ ist { $remove_at }, muss aber unter den nötigen Reaktionen ({ $required }) liegen. Senke entfernen-ab oder gib beide an.
+starboard-counting-remove-at = „Post entfernt bei“ ist { $remove_at }, muss aber unter den nötigen Reaktionen ({ $required }) liegen. Senke entfernen-ab oder erhöhe anzahl.
     .title = Zahlen passen nicht zusammen
 
 starboard-emojis =

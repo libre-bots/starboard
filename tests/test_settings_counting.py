@@ -117,7 +117,7 @@ async def test_counting_refuses_a_required_count_at_or_below_remove_at(
     assert screen.texts == [
         "### Numbers don't fit",
         f"'Post removed at' is 2, but it must be below the reactions needed ({required}). "
-        "Lower remove-at, or give both.",
+        "Lower remove-at or raise the reactions needed.",
     ]
     assert configs.updates == []
     assert configs.configs[GUILD].settings == Settings(guild_id=GUILD, required=3, remove_at=2)
@@ -143,7 +143,7 @@ async def test_counting_refuses_remove_at_at_or_above_required(
     assert screen.texts == [
         "### Numbers don't fit",
         f"'Post removed at' is {removed}, but it must be below the reactions needed ({required}). "
-        "Lower remove-at, or give both.",
+        "Lower remove-at or raise the reactions needed.",
     ]
     assert configs.updates == []
 
@@ -154,7 +154,7 @@ async def test_counting_refusal_speaks_the_callers_language(bot: SettingsBot, hu
     assert screen.texts == [
         "### Zahlen passen nicht zusammen",
         "„Post entfernt bei“ ist 5, muss aber unter den nötigen Reaktionen (3) liegen. "
-        "Senke entfernen-ab oder gib beide an.",
+        "Senke entfernen-ab oder erhöhe anzahl.",
     ]
 
 

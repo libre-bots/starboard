@@ -92,7 +92,7 @@ starboard-counting =
     .no-own-reactions = Own reactions count: no
     .bot-messages = Bot messages on the board: yes
     .no-bot-messages = Bot messages on the board: no
-starboard-counting-remove-at = 'Post removed at' is { $remove_at }, but it must be below the reactions needed ({ $required }). Lower remove-at, or give both.
+starboard-counting-remove-at = 'Post removed at' is { $remove_at }, but it must be below the reactions needed ({ $required }). Lower remove-at or raise the reactions needed.
     .title = Numbers don't fit
 
 starboard-emojis =
