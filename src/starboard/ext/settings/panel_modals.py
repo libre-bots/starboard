@@ -30,7 +30,7 @@ async def change_counting_after_the_modal(
     icons: ApplicationEmojis = lightbulb.di.INJECTED,
 ) -> None:
     interaction = event.interaction
-    if interaction.custom_id != COUNTING_MODAL:
+    if interaction.custom_id.partition(":")[0] != COUNTING_MODAL:
         return
     guild_id = interaction.guild_id
     if guild_id is None:
@@ -81,7 +81,7 @@ async def change_emojis_after_the_modal(
     icons: ApplicationEmojis = lightbulb.di.INJECTED,
 ) -> None:
     interaction = event.interaction
-    if interaction.custom_id != EMOJIS_MODAL:
+    if interaction.custom_id.partition(":")[0] != EMOJIS_MODAL:
         return
     guild_id = interaction.guild_id
     if guild_id is None:
