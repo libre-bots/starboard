@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterable, Iterator, Mapping, Sequence
 from itertools import count
 from pathlib import Path
 from typing import Any
@@ -11,7 +11,16 @@ import lightbulb
 import pytest
 import risa
 from hub_fakes import FakeConfigService, FakeGuildService, serving
-from librebots.kit import LOCALES, BotInfo, Catalog, CommandMentions, GuildLanguages, GuildReporter, Hub
+from librebots.kit import (
+    LOCALES,
+    ApplicationEmojis,
+    BotInfo,
+    Catalog,
+    CommandMentions,
+    GuildLanguages,
+    GuildReporter,
+    Hub,
+)
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 
 import starboard
@@ -28,11 +37,41 @@ STARBOARD = BotInfo(
     accent_color=0xEF9F27,
     source_url="https://github.com/libre-bots/starboard",
 )
+ICON_IDS = {
+    "back": hikari.Snowflake(801),
+    "board": hikari.Snowflake(802),
+    "counting": hikari.Snowflake(803),
+    "edit": hikari.Snowflake(804),
+    "emojis": hikari.Snowflake(805),
+    "error": hikari.Snowflake(806),
+    "language": hikari.Snowflake(807),
+    "open": hikari.Snowflake(808),
+    "reset": hikari.Snowflake(809),
+    "success": hikari.Snowflake(810),
+    "toggle_off": hikari.Snowflake(811),
+    "toggle_on": hikari.Snowflake(812),
+    "warning": hikari.Snowflake(813),
+}
+# Discord names each emoji after its file and the start of the file's hash.
+ICON_NAMES = {emoji_id: f"{stem}_1a2b3c4d" for stem, emoji_id in ICON_IDS.items()}
+ICONS = {stem: f"<:{ICON_NAMES[emoji_id]}:{emoji_id}>" for stem, emoji_id in ICON_IDS.items()}
+BUTTON_ICONS = {stem: {"id": str(emoji_id)} for stem, emoji_id in ICON_IDS.items()}
+BOARD_ICON = ICONS["board"]
+COUNTING_ICON = ICONS["counting"]
+EMOJIS_ICON = ICONS["emojis"]
+LANGUAGE_ICON = ICONS["language"]
+ON_ICON = ICONS["toggle_on"]
+OFF_ICON = ICONS["toggle_off"]
+ERROR_ICON = ICONS["error"]
+WARNING_ICON = ICONS["warning"]
+SUCCESS_ICON = ICONS["success"]
 OVERVIEW_HEADER = "## Starboard settings\n-# How the starboard works on this server. Open an area to change it."
-BOARD_HEADER = "## 📌 Board\n-# Where starred messages are posted, and whether the board is on."
-COUNTING_HEADER = "## 🔢 Counting\n-# How many reactions bring a message to the board, and which ones count."
-EMOJIS_HEADER = "## ⭐ Emojis\n-# The reactions that count for or against a message."
-LANGUAGE_HEADER = "## 🌐 Language\n-# The language I use for messages everyone on the server can see."
+BOARD_HEADER = f"## {BOARD_ICON} Board\n-# Where starred messages are posted, and whether the board is on."
+COUNTING_HEADER = (
+    f"## {COUNTING_ICON} Counting\n-# How many reactions bring a message to the board, and which ones count."
+)
+EMOJIS_HEADER = f"## {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message."
+LANGUAGE_HEADER = f"## {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see."
 BOARD_PERMISSIONS = (
     hikari.Permissions.VIEW_CHANNEL
     | hikari.Permissions.SEND_MESSAGES
@@ -99,13 +138,15 @@ def role(role_id: hikari.Snowflake, permissions: hikari.Permissions) -> hikari.R
     return found
 
 
-def numbered(payload: Mapping[str, Any], ids: Iterator[int]) -> dict[str, Any]:
-    # Discord numbers every component of a message it sends, and hikari reads those numbers.
+def as_discord_sends(payload: Mapping[str, Any], ids: Iterator[int]) -> dict[str, Any]:
+    # Discord numbers every component of a message it sends and names its emojis, and hikari reads both.
     found = {**payload, "id": next(ids)}
+    if "emoji" in payload and "id" in payload["emoji"]:
+        found["emoji"] = {**payload["emoji"], "name": ICON_NAMES[hikari.Snowflake(payload["emoji"]["id"])]}
     if "components" in payload:
-        found["components"] = [numbered(child, ids) for child in payload["components"]]
+        found["components"] = [as_discord_sends(child, ids) for child in payload["components"]]
     if "accessory" in payload:
-        found["accessory"] = numbered(payload["accessory"], ids)
+        found["accessory"] = as_discord_sends(payload["accessory"], ids)
     return found
 
 
@@ -115,7 +156,9 @@ def counted(payload: Mapping[str, Any]) -> int:
 
 
 class SettingsBot:
-    def __init__(self, hub: Hub) -> None:
+    """The settings extension on a bot whose application has the emojis `icons` names, all of `ICON_IDS` by default."""
+
+    def __init__(self, hub: Hub, icons: Iterable[str] = ICON_IDS) -> None:
         self.catalog = Catalog.load(LOCALES, Path(starboard.__file__).parent / "locales")
         app = create_autospec(hikari.GatewayBot, instance=True)
         app.rest = self.rest = create_autospec(hikari.api.RESTClient, instance=True)
@@ -143,6 +186,22 @@ class SettingsBot:
         self.guild.preferred_locale = hikari.Locale.DE
         self.guild.member_count = 12
         self.cache.get_guild.return_value = self.guild
+        self.rest.fetch_application_emojis.return_value = [
+            hikari.KnownCustomEmoji(
+                app=app,
+                id=ICON_IDS[stem],
+                name=ICON_NAMES[ICON_IDS[stem]],
+                is_animated=False,
+                guild_id=None,
+                role_ids=[],
+                user=None,
+                is_colons_required=True,
+                is_managed=False,
+                is_available=True,
+            )
+            for stem in icons
+        ]
+        self.icons = ApplicationEmojis(self.rest)
         self.app: hikari.GatewayBot = app
 
         self.client = lightbulb.client_from_app(
@@ -160,6 +219,7 @@ class SettingsBot:
         registry.register_value(GuildLanguages, GuildLanguages(hub))
         registry.register_value(GuildReporter, self.reporter)
         registry.register_value(CommandMentions, mentions)
+        registry.register_value(ApplicationEmojis, self.icons)
 
     async def command(
         self, subcommand: str, *options: hikari.CommandInteractionOption, locale: hikari.Locale = hikari.Locale.EN_US
@@ -254,7 +314,7 @@ class SettingsBot:
                 "pinned": False,
                 "type": hikari.MessageType.DEFAULT,
                 "flags": hikari.MessageFlag.EPHEMERAL | hikari.MessageFlag.IS_COMPONENTS_V2,
-                "components": [numbered(screen.payload, count(1))],
+                "components": [as_discord_sends(screen.payload, count(1))],
             }
         )
 
@@ -278,8 +338,9 @@ class SettingsBot:
         return interaction
 
 
-async def started_bot(hub: Hub) -> SettingsBot:
-    settings_bot = SettingsBot(hub)
+async def started_bot(hub: Hub, icons: Iterable[str] = ICON_IDS) -> SettingsBot:
+    settings_bot = SettingsBot(hub, icons)
+    await settings_bot.icons.load(ME)
     await settings_bot.client.load_extensions("starboard.ext.settings")
     await settings_bot.client.start()
     await settings_bot.events.dispatch(hikari.StartedEvent(app=settings_bot.app), return_tasks=True)
@@ -298,4 +359,12 @@ async def bot(hub: FakeHub) -> AsyncGenerator[SettingsBot]:
     settings_bot = await started_bot(hub[2])
     yield settings_bot
     # Unloading drops the module, and importing it again would register its risa view a second time.
+    await settings_bot.client.stop()
+
+
+@pytest.fixture
+async def bot_without_icons(hub: FakeHub) -> AsyncGenerator[SettingsBot]:
+    """A bot whose application has none of its emojis, as before the first set-up step."""
+    settings_bot = await started_bot(hub[2], icons=())
+    yield settings_bot
     await settings_bot.client.stop()

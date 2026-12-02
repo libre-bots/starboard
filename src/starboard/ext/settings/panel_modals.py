@@ -5,7 +5,7 @@ import logging
 import hikari
 import lightbulb
 import risa
-from librebots.kit import Catalog, GuildReporter, HubRequestError, HubUnavailableError
+from librebots.kit import ApplicationEmojis, Catalog, GuildReporter, HubRequestError, HubUnavailableError
 from librebots.starboard.v1.starboard_pb2 import Settings
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
@@ -27,6 +27,7 @@ async def change_counting_after_the_modal(
     configs: ConfigServiceStub = lightbulb.di.INJECTED,
     reporter: GuildReporter = lightbulb.di.INJECTED,
     catalog: Catalog = lightbulb.di.INJECTED,
+    icons: ApplicationEmojis = lightbulb.di.INJECTED,
 ) -> None:
     interaction = event.interaction
     if interaction.custom_id != COUNTING_MODAL:
@@ -43,12 +44,12 @@ async def change_counting_after_the_modal(
     refused: ui.Container | None = None
     unreadable = next((value for value in (required, remove_at) if value and not value.isdecimal()), None)
     if unreadable is not None:
-        refused = refusal(catalog, locale, "starboard-counting-not-a-number", value=unreadable)
+        refused = refusal(catalog, icons, locale, "starboard-counting-not-a-number", value=unreadable)
     elif not required or not 1 <= int(required) <= 1000:
-        refused = refusal(catalog, locale, "starboard-error-threshold")
+        refused = refusal(catalog, icons, locale, "starboard-error-threshold")
     elif remove_at and int(remove_at) >= int(required):
         refused = refusal(
-            catalog, locale, "starboard-counting-remove-at", remove_at=int(remove_at), required=int(required)
+            catalog, icons, locale, "starboard-counting-remove-at", remove_at=int(remove_at), required=int(required)
         )
     else:
         # An empty field in the mask clears the stored value, so the hub's default, one below required, applies.
@@ -56,9 +57,9 @@ async def change_counting_after_the_modal(
         try:
             await update_settings(configs, reporter, bot, changed, ["required", "remove_at"])
         except HubUnavailableError:
-            refused = refusal(catalog, locale, "kit-error-hub", hint=None)
+            refused = refusal(catalog, icons, locale, "kit-error-hub", hint=None)
         except HubRequestError as exc:
-            refused = explain_refused_setting([exc], catalog, locale)
+            refused = explain_refused_setting([exc], catalog, icons, locale)
             if refused is None:
                 raise
             _LOGGER.info("The hub refused the counting of guild %s: %s", guild_id, exc.reason)
@@ -77,6 +78,7 @@ async def change_emojis_after_the_modal(
     configs: ConfigServiceStub = lightbulb.di.INJECTED,
     reporter: GuildReporter = lightbulb.di.INJECTED,
     catalog: Catalog = lightbulb.di.INJECTED,
+    icons: ApplicationEmojis = lightbulb.di.INJECTED,
 ) -> None:
     interaction = event.interaction
     if interaction.custom_id != EMOJIS_MODAL:
@@ -91,12 +93,12 @@ async def change_emojis_after_the_modal(
 
     try:
         refused = await change_emojis(
-            typed.get(PLUS, ""), typed.get(MINUS, ""), guild_id, bot, configs, reporter, catalog, locale
+            typed.get(PLUS, ""), typed.get(MINUS, ""), guild_id, bot, configs, reporter, catalog, icons, locale
         )
     except HubUnavailableError:
-        refused = refusal(catalog, locale, "kit-error-hub", hint=None)
+        refused = refusal(catalog, icons, locale, "kit-error-hub", hint=None)
     except HubRequestError as exc:
-        refused = explain_refused_setting([exc], catalog, locale)
+        refused = explain_refused_setting([exc], catalog, icons, locale)
         if refused is None:
             raise
         _LOGGER.info("The hub refused the emojis of guild %s: %s", guild_id, exc.reason)

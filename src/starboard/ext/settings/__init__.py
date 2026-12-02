@@ -1,8 +1,9 @@
 """Adds `/settings` for members who may manage the server: `overview`, `board`, `counting`, `emojis`, `language` and
 `reset`, and the settings panel that `overview`, `board`, `counting` and `emojis` answer with.
 
-Needs `hikari.GatewayBot`, `ConfigServiceStub`, `GuildLanguages`, `GuildReporter`, `CommandMentions`, `BotInfo`, a
-risa client and a `Catalog` with kit's and the bot's texts in lightbulb's dependency injection.
+Needs `hikari.GatewayBot`, `ConfigServiceStub`, `GuildLanguages`, `GuildReporter`, `CommandMentions`, `BotInfo`, the
+bot's `ApplicationEmojis`, a risa client and a `Catalog` with kit's and the bot's texts in lightbulb's dependency
+injection.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import logging
 import hikari
 import lightbulb
 import risa
-from librebots.kit import Catalog
+from librebots.kit import ApplicationEmojis, Catalog
 from risa import ui
 
 # Importing a command module adds its subcommand to the group.
@@ -47,11 +48,13 @@ async def _route_settings_clicks(_: hikari.StartedEvent, views: risa.Client = li
 
 @loader.error_handler
 async def _answer_refused_setting(
-    exc: lightbulb.exceptions.ExecutionPipelineFailedException, catalog: Catalog = lightbulb.di.INJECTED
+    exc: lightbulb.exceptions.ExecutionPipelineFailedException,
+    catalog: Catalog = lightbulb.di.INJECTED,
+    icons: ApplicationEmojis = lightbulb.di.INJECTED,
 ) -> bool:
     if exc.context.command_data.qualified_name.partition(" ")[0] != settings.name:
         return False
-    layout = explain_refused_setting(exc.causes, catalog, exc.context.interaction.locale)
+    layout = explain_refused_setting(exc.causes, catalog, icons, exc.context.interaction.locale)
     if layout is None:
         return False
     _LOGGER.info("The hub refused a setting of guild %s", exc.context.guild_id)
@@ -60,9 +63,13 @@ async def _answer_refused_setting(
 
 
 async def _answer_refused_click(
-    pipeline: risa.ExecutionPipeline, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED
+    pipeline: risa.ExecutionPipeline,
+    ctx: risa.ComponentContext,
+    catalog: Catalog = risa.INJECTED,
+    icons: ApplicationEmojis = risa.INJECTED,
 ) -> bool:
-    layout = explain_refused_setting((failure.error for failure in pipeline.failures), catalog, ctx.interaction.locale)
+    errors = (failure.error for failure in pipeline.failures)
+    layout = explain_refused_setting(errors, catalog, icons, ctx.interaction.locale)
     if layout is None:
         return False
     _LOGGER.info("The hub refused a setting of guild %s from the panel", ctx.guild_id)

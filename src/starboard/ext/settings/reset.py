@@ -5,13 +5,13 @@ import logging
 import hikari
 import lightbulb
 import risa
-from librebots.kit import BotInfo, Catalog, CommandMentions, HubError, call_hub
+from librebots.kit import ApplicationEmojis, BotInfo, Catalog, CommandMentions, HubError, call_hub
 from librebots.starboard.v1.starboard_pb2 import ResetSettingsRequest
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
 
 from starboard.ext.settings.group import settings
-from starboard.ext.settings.pages import RED, refusal
+from starboard.ext.settings.pages import RED, refusal, with_icon
 
 __all__ = ["ResetQuestion", "reset_after_the_typed_name"]
 
@@ -34,8 +34,9 @@ class _Reset(
         ctx: lightbulb.Context,
         views: risa.Client = lightbulb.di.INJECTED,
         catalog: Catalog = lightbulb.di.INJECTED,
+        icons: ApplicationEmojis = lightbulb.di.INJECTED,
     ) -> None:
-        question = ResetQuestion(locale=str(ctx.interaction.locale), catalog=catalog)
+        question = ResetQuestion(locale=str(ctx.interaction.locale), catalog=catalog, icons=icons)
         await ctx.respond(**await views.build(question), ephemeral=True)
 
 
@@ -43,13 +44,15 @@ class _Reset(
 class ResetQuestion(risa.View):
     locale: risa.Prop[str] = "en-US"
     catalog: risa.Prop[Catalog | None] = None
+    icons: risa.Prop[ApplicationEmojis | None] = None
 
     def render(self) -> ui.Layout:
-        if self.catalog is None:
-            raise RuntimeError("the reset question renders only with its texts set")
-        catalog, locale = self.catalog, self.locale
+        if self.catalog is None or self.icons is None:
+            raise RuntimeError("the reset question renders only with its texts and emojis set")
+        catalog, icons, locale = self.catalog, self.icons, self.locale
+        title = with_icon(icons.markup("warning"), catalog.text(locale, "starboard-reset.title"))
         return ui.Container(
-            ui.TextDisplay(f"### ⚠️ {catalog.text(locale, 'starboard-reset.title')}"),
+            ui.TextDisplay(f"### {title}"),
             ui.TextDisplay(catalog.text(locale, "starboard-reset")),
             ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-reset.warning')}"),
             ui.Separator(),
@@ -57,7 +60,7 @@ class ResetQuestion(risa.View):
                 ui.Button(
                     self.open_reset_modal,
                     label=catalog.text(locale, "starboard-reset.confirm"),
-                    emoji="🗑️",
+                    emoji=icons.emoji("reset"),
                     style=hikari.ButtonStyle.DANGER,
                 ),
                 ui.Button(
@@ -83,12 +86,17 @@ class ResetQuestion(risa.View):
 
     @risa.handler
     async def keep_board(
-        self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED, info: BotInfo = risa.INJECTED
+        self,
+        ctx: risa.ComponentContext,
+        catalog: Catalog = risa.INJECTED,
+        icons: ApplicationEmojis = risa.INJECTED,
+        info: BotInfo = risa.INJECTED,
     ) -> None:
         locale = ctx.interaction.locale
+        title = with_icon(icons.markup("success"), catalog.text(locale, "starboard-reset-kept.title"))
         await ctx.edit(
             ui.Container(
-                ui.TextDisplay(f"### ✅ {catalog.text(locale, 'starboard-reset-kept.title')}"),
+                ui.TextDisplay(f"### {title}"),
                 ui.TextDisplay(catalog.text(locale, "starboard-reset-kept")),
                 accent_color=info.accent_color,
             )
@@ -100,6 +108,7 @@ async def reset_after_the_typed_name(
     configs: ConfigServiceStub = lightbulb.di.INJECTED,
     mentions: CommandMentions = lightbulb.di.INJECTED,
     catalog: Catalog = lightbulb.di.INJECTED,
+    icons: ApplicationEmojis = lightbulb.di.INJECTED,
     info: BotInfo = lightbulb.di.INJECTED,
 ) -> None:
     interaction = event.interaction
@@ -114,7 +123,7 @@ async def reset_after_the_typed_name(
     if guild is None or typed.strip().casefold() != guild.name.casefold():
         await interaction.create_initial_response(
             hikari.ResponseType.MESSAGE_CREATE,
-            **ui.render(refusal(catalog, locale, "starboard-reset-not-reset")),
+            **ui.render(refusal(catalog, icons, locale, "starboard-reset-not-reset")),
             flags=hikari.MessageFlag.EPHEMERAL,
         )
         return
@@ -128,11 +137,14 @@ async def reset_after_the_typed_name(
     except HubError as exc:
         # A call that ran out of time may still have been carried out, so the answer must not say nothing happened.
         _LOGGER.warning("Could not confirm the reset of guild %s: %s", guild.id, exc)
-        finished = refusal(catalog, locale, "starboard-reset-unconfirmed", reset=mentions.mention("settings reset"))
+        finished = refusal(
+            catalog, icons, locale, "starboard-reset-unconfirmed", reset=mentions.mention("settings reset")
+        )
     else:
         board = mentions.mention("settings board")
+        title = with_icon(icons.markup("success"), catalog.text(locale, "starboard-reset-done.title"))
         finished = ui.Container(
-            ui.TextDisplay(f"### ✅ {catalog.text(locale, 'starboard-reset-done.title')}"),
+            ui.TextDisplay(f"### {title}"),
             ui.TextDisplay(catalog.text(locale, "starboard-reset-done")),
             ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-reset-done.hint', board=board)}"),
             accent_color=info.accent_color,

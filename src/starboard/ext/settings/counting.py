@@ -4,7 +4,7 @@ import hikari
 import lightbulb
 import risa
 from google.protobuf.field_mask_pb2 import FieldMask
-from librebots.kit import Catalog, GuildReporter
+from librebots.kit import ApplicationEmojis, Catalog, GuildReporter
 from librebots.starboard.v1.starboard_pb2 import Settings
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
@@ -61,6 +61,7 @@ class _Counting(
         configs: ConfigServiceStub = lightbulb.di.INJECTED,
         reporter: GuildReporter = lightbulb.di.INJECTED,
         catalog: Catalog = lightbulb.di.INJECTED,
+        icons: ApplicationEmojis = lightbulb.di.INJECTED,
         views: risa.Client = lightbulb.di.INJECTED,
     ) -> None:
         guild_id = ctx.guild_id
@@ -91,6 +92,7 @@ class _Counting(
             if effective.HasField("remove_at") and effective.remove_at >= effective.required:
                 layout = refusal(
                     catalog,
+                    icons,
                     locale,
                     "starboard-counting-remove-at",
                     remove_at=effective.remove_at,

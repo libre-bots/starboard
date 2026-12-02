@@ -6,7 +6,7 @@ from collections import defaultdict
 import hikari
 import lightbulb
 import risa
-from librebots.kit import Catalog, GuildReporter
+from librebots.kit import ApplicationEmojis, Catalog, GuildReporter
 from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, BoardEmoji, Emoji
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
@@ -54,6 +54,7 @@ class _Emojis(
         configs: ConfigServiceStub = lightbulb.di.INJECTED,
         reporter: GuildReporter = lightbulb.di.INJECTED,
         catalog: Catalog = lightbulb.di.INJECTED,
+        icons: ApplicationEmojis = lightbulb.di.INJECTED,
         views: risa.Client = lightbulb.di.INJECTED,
     ) -> None:
         guild_id = ctx.guild_id
@@ -64,7 +65,9 @@ class _Emojis(
         locale = ctx.interaction.locale
 
         if self.plus is not None or self.minus is not None:
-            refused = await change_emojis(self.plus, self.minus, guild_id, bot, configs, reporter, catalog, locale)
+            refused = await change_emojis(
+                self.plus, self.minus, guild_id, bot, configs, reporter, catalog, icons, locale
+            )
             if refused is not None:
                 await ctx.respond(**ui.render(refused), ephemeral=True)
                 return
@@ -81,6 +84,7 @@ async def change_emojis(
     configs: ConfigServiceStub,
     reporter: GuildReporter,
     catalog: Catalog,
+    icons: ApplicationEmojis,
     locale: hikari.Locale | str,
 ) -> ui.Container | None:
     """Write the typed plus and minus lists, `-` for none, keeping a list left out as stored.
@@ -95,7 +99,7 @@ async def change_emojis(
         minus = [] if typed_minus.strip() == "-" else await parse_emojis(typed_minus, guild_id, bot.rest)
     if isinstance(plus, str) or isinstance(minus, str):
         piece = next(typed for typed in (plus, minus) if isinstance(typed, str))
-        return refusal(catalog, locale, "starboard-emojis-not-an-emoji", piece=piece)
+        return refusal(catalog, icons, locale, "starboard-emojis-not-an-emoji", piece=piece)
 
     async with _GUILD_WRITES[guild_id]:
         if plus is None or minus is None:
@@ -107,11 +111,11 @@ async def change_emojis(
         together = [*plus, *minus]
         twice = next((emoji for index, emoji in enumerate(together) if emoji in together[:index]), None)
         if not plus:
-            return refusal(catalog, locale, "starboard-emojis-plus-empty")
+            return refusal(catalog, icons, locale, "starboard-emojis-plus-empty")
         if twice is not None:
-            return refusal(catalog, locale, "starboard-emojis-twice", emoji=emoji_markup(twice))
+            return refusal(catalog, icons, locale, "starboard-emojis-twice", emoji=emoji_markup(twice))
         if len(together) > _EMOJI_LIMIT:
-            return refusal(catalog, locale, "starboard-emojis-too-many", count=len(together))
+            return refusal(catalog, icons, locale, "starboard-emojis-too-many", count=len(together))
         emojis = [
             *(BoardEmoji(emoji=emoji, kind=EMOJI_KIND_UP) for emoji in plus),
             *(BoardEmoji(emoji=emoji, kind=EMOJI_KIND_DOWN) for emoji in minus),

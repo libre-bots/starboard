@@ -3,7 +3,7 @@ from __future__ import annotations
 import hikari
 import lightbulb
 import risa
-from librebots.kit import Catalog, GuildReporter
+from librebots.kit import ApplicationEmojis, Catalog, GuildReporter
 from librebots.starboard.v1.starboard_pb2 import Settings
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
@@ -43,6 +43,7 @@ class _Board(
         configs: ConfigServiceStub = lightbulb.di.INJECTED,
         reporter: GuildReporter = lightbulb.di.INJECTED,
         catalog: Catalog = lightbulb.di.INJECTED,
+        icons: ApplicationEmojis = lightbulb.di.INJECTED,
         views: risa.Client = lightbulb.di.INJECTED,
     ) -> None:
         guild_id = ctx.guild_id
@@ -66,12 +67,12 @@ class _Board(
             if self.channel is None:
                 channel_id = (await get_config(configs, reporter, bot, guild_id)).settings.channel_id
             if not channel_id:
-                layout = refusal(catalog, locale, "starboard-board-no-channel")
+                layout = refusal(catalog, icons, locale, "starboard-board-no-channel")
                 await ctx.respond(**ui.render(layout), ephemeral=True)
                 return
             missing = await missing_board_permissions(bot, guild_id, hikari.Snowflake(channel_id))
             if missing:
-                layout = permissions_refusal(channel_id, missing, catalog, locale)
+                layout = permissions_refusal(channel_id, missing, catalog, icons, locale)
                 await ctx.respond(**ui.render(layout), ephemeral=True)
                 return
         if paths:

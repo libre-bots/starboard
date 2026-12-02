@@ -19,13 +19,22 @@ from librebots.starboard.v1.starboard_pb2 import (
 from settings_bot import (
     AVATAR,
     BOARD_HEADER,
+    BOARD_ICON,
+    BUTTON_ICONS,
     CHANNEL,
     COUNTING_HEADER,
+    COUNTING_ICON,
     EMOJIS_HEADER,
+    EMOJIS_ICON,
+    ERROR_ICON,
     GUILD,
     LANGUAGE_HEADER,
+    LANGUAGE_ICON,
+    OFF_ICON,
+    ON_ICON,
     OVERVIEW_HEADER,
     STARBOARD,
+    WARNING_ICON,
     FakeHub,
     Modal,
     Screen,
@@ -34,22 +43,22 @@ from settings_bot import (
 )
 
 PARTY = hikari.Snowflake(400)
-AREAS = ["📌 Board", "🔢 Counting", "⭐ Emojis", "🌐 Language"]
+AREAS = [f"{BOARD_ICON} Board", f"{COUNTING_ICON} Counting", f"{EMOJIS_ICON} Emojis", f"{LANGUAGE_ICON} Language"]
 OVERVIEW = [
     OVERVIEW_HEADER,
-    "**📌 Board**\nNo channel yet · 🔴 Off",
-    "**🔢 Counting**\n3 needed · removed at 2",
-    "**⭐ Emojis**\nPlus ⭐ · Minus none",
-    "**🌐 Language**\n🇺🇸 English",
+    f"**{BOARD_ICON} Board**\nNo channel yet · {OFF_ICON} Off",
+    f"**{COUNTING_ICON} Counting**\n3 needed · removed at 2",
+    f"**{EMOJIS_ICON} Emojis**\nPlus ⭐ · Minus none",
+    f"**{LANGUAGE_ICON} Language**\n🇺🇸 English",
 ]
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
 NUMBER_NOT_ACCEPTED = [
-    "### ❌ Number not accepted",
+    f"### {ERROR_ICON} Number not accepted",
     "The board can't use that number of reactions.",
     "-# Choose a number from 1 to 1000.",
 ]
 PLUS_EMPTY = [
-    "### ❌ Plus can't be empty",
+    f"### {ERROR_ICON} Plus can't be empty",
     "At least one emoji has to count for a message.",
     "-# Give plus one emoji or more.",
 ]
@@ -99,9 +108,10 @@ async def test_overview_shows_every_area(bot: SettingsBot, hub: FakeHub) -> None
     assert screen.texts == OVERVIEW
     assert list(screen.sections) == ["Starboard settings", *AREAS]
     assert screen.sections["Starboard settings"]["media"] == {"url": AVATAR}
-    assert [(screen.sections[area]["label"], screen.sections[area]["style"]) for area in AREAS] == [
-        ("Open", hikari.ButtonStyle.SECONDARY)
-    ] * 4
+    assert [
+        (screen.sections[area]["label"], screen.sections[area]["style"], screen.sections[area]["emoji"])
+        for area in AREAS
+    ] == [("Open", hikari.ButtonStyle.SECONDARY, BUTTON_ICONS["open"])] * 4
     assert screen.kinds[:2] == [hikari.ComponentType.SECTION, hikari.ComponentType.SEPARATOR]
     assert screen.rows == []
     assert len(configs.reads) == 1
@@ -132,10 +142,10 @@ async def test_overview_shows_the_stored_values(bot: SettingsBot, hub: FakeHub) 
 
     assert screen.texts == [
         OVERVIEW_HEADER,
-        "**📌 Board**\n<#200> · 🟢 On",
-        "**🔢 Counting**\n5 needed · removed at 1",
-        "**⭐ Emojis**\nPlus ⭐ <:e:400> · Minus 👎",
-        "**🌐 Language**\n🇩🇪 Deutsch",
+        f"**{BOARD_ICON} Board**\n<#200> · {ON_ICON} On",
+        f"**{COUNTING_ICON} Counting**\n5 needed · removed at 1",
+        f"**{EMOJIS_ICON} Emojis**\nPlus ⭐ <:e:400> · Minus 👎",
+        f"**{LANGUAGE_ICON} Language**\n🇩🇪 Deutsch",
     ]
 
 
@@ -147,8 +157,8 @@ async def test_overview_warns_about_missing_permissions(bot: SettingsBot, hub: F
     screen = await bot.command("overview")
 
     assert screen.texts[1:3] == [
-        "**📌 Board**\n<#200> · 🟢 On",
-        "> ⚠️ **I'm missing permissions in <#200>**\n> Attach Files",
+        f"**{BOARD_ICON} Board**\n<#200> · {ON_ICON} On",
+        f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> Attach Files",
     ]
 
 
@@ -165,7 +175,7 @@ async def test_overview_leaves_room_for_three_more_areas(bot: SettingsBot, hub: 
 
     screen = await bot.command("overview", locale=hikari.Locale.DE)
 
-    assert "> ⚠️" in screen.texts[2]
+    assert f"> {WARNING_ICON}" in screen.texts[2]
     # An area takes a section, its text and its button.
     assert screen.size + 3 * 3 <= 40
 
@@ -173,9 +183,14 @@ async def test_overview_leaves_room_for_three_more_areas(bot: SettingsBot, hub: 
 @pytest.mark.parametrize(
     ("area", "header", "sections", "rows"),
     [
-        ("📌 Board", BOARD_HEADER, {"Status": "Switch on"}, [["Choose the board channel"], ["Back to overview"]]),
         (
-            "🔢 Counting",
+            f"{BOARD_ICON} Board",
+            BOARD_HEADER,
+            {"Status": "Switch on"},
+            [["Choose the board channel"], ["Back to overview"]],
+        ),
+        (
+            f"{COUNTING_ICON} Counting",
             COUNTING_HEADER,
             {
                 "Reactions needed": "Change numbers",
@@ -184,8 +199,8 @@ async def test_overview_leaves_room_for_three_more_areas(bot: SettingsBot, hub: 
             },
             [["Back to overview"]],
         ),
-        ("⭐ Emojis", EMOJIS_HEADER, {"Plus": "Change emojis"}, [["Back to overview"]]),
-        ("🌐 Language", LANGUAGE_HEADER, {}, [["Choose a language"], ["Back to overview"]]),
+        (f"{EMOJIS_ICON} Emojis", EMOJIS_HEADER, {"Plus": "Change emojis"}, [["Back to overview"]]),
+        (f"{LANGUAGE_ICON} Language", LANGUAGE_HEADER, {}, [["Choose a language"], ["Back to overview"]]),
     ],
 )
 async def test_overview_opens_each_area(
@@ -200,11 +215,20 @@ async def test_overview_opens_each_area(
     assert screen.texts[0] == header
     assert {heading: accessory["label"] for heading, accessory in screen.sections.items()} == sections
     assert screen.rows == rows
+    assert screen.buttons["Back to overview"]["emoji"] == BUTTON_ICONS["back"]
     assert screen.kinds[:2] == [hikari.ComponentType.TEXT_DISPLAY, hikari.ComponentType.SEPARATOR]
     assert screen.kinds[-2:] == [hikari.ComponentType.SEPARATOR, hikari.ComponentType.ACTION_ROW]
     assert screen.accent == STARBOARD.accent_color
     assert len(configs.reads) == 2
     assert configs.updates == []
+
+
+@pytest.mark.parametrize(("area", "setting"), [("counting", "Reactions needed"), ("emojis", "Plus")])
+async def test_the_buttons_that_open_a_modal_carry_the_edit_icon(bot: SettingsBot, area: str, setting: str) -> None:
+    screen = await bot.command(area)
+
+    assert screen.sections[setting]["emoji"] == BUTTON_ICONS["edit"]
+    assert screen.sections[setting]["style"] == hikari.ButtonStyle.PRIMARY
 
 
 async def test_back_to_overview_returns(bot: SettingsBot, hub: FakeHub) -> None:
@@ -222,7 +246,7 @@ async def test_navigation_shows_what_changed_elsewhere(bot: SettingsBot, hub: Fa
     overview = await bot.command("overview")
     stored(configs, Settings(guild_id=GUILD, required=7))
 
-    await bot.click(overview, "🔢 Counting")
+    await bot.click(overview, f"{COUNTING_ICON} Counting")
 
     assert bot.updated_screen().texts[1] == "**Reactions needed**\n7"
 
@@ -268,7 +292,7 @@ async def test_board_channel_select_writes_only_the_channel(bot: SettingsBot, hu
             settings=Settings(guild_id=GUILD, channel_id=CHANNEL), update_mask=FieldMask(paths=["channel_id"])
         )
     ]
-    assert bot.updated_screen().texts == [BOARD_HEADER, "**Channel**\n<#200>", "**Status**\n🔴 Off"]
+    assert bot.updated_screen().texts == [BOARD_HEADER, "**Channel**\n<#200>", f"**Status**\n{OFF_ICON} Off"]
 
 
 async def test_board_channel_select_refuses_a_missing_permission(bot: SettingsBot, hub: FakeHub) -> None:
@@ -281,7 +305,7 @@ async def test_board_channel_select_refuses_a_missing_permission(bot: SettingsBo
     reply = bot.replied_screen()
     assert reply.accent == 0xE24B4A
     assert reply.texts == [
-        "### ❌ Missing permissions",
+        f"### {ERROR_ICON} Missing permissions",
         "In <#200> I still need these permissions: Add Reactions.",
         "-# Give them to me in the channel's settings, or choose another channel.",
     ]
@@ -305,7 +329,7 @@ async def test_board_switches_on_and_off(bot: SettingsBot, hub: FakeHub) -> None
             settings=Settings(guild_id=GUILD, enabled=False), update_mask=FieldMask(paths=["enabled"])
         ),
     ]
-    assert switched_on.texts == [BOARD_HEADER, "**Channel**\n<#200>", "**Status**\n🟢 On"]
+    assert switched_on.texts == [BOARD_HEADER, "**Channel**\n<#200>", f"**Status**\n{ON_ICON} On"]
     assert board.sections["Status"]["label"] == "Switch on"
     assert switched_on.sections["Status"]["label"] == "Switch off"
     assert bot.updated_screen().sections["Status"]["label"] == "Switch on"
@@ -320,7 +344,7 @@ async def test_board_cannot_switch_on_without_a_channel(bot: SettingsBot, hub: F
     reply = bot.replied_screen()
     assert reply.accent == 0xE24B4A
     assert reply.texts == [
-        "### ❌ No board channel",
+        f"### {ERROR_ICON} No board channel",
         "The board needs a channel before it can switch on.",
         "-# Choose one in the channel menu first.",
     ]
@@ -336,7 +360,7 @@ async def test_board_cannot_switch_on_with_a_missing_permission(bot: SettingsBot
     await bot.click(board, "Status")
 
     assert bot.replied_screen().texts == [
-        "### ❌ Missing permissions",
+        f"### {ERROR_ICON} Missing permissions",
         "In <#200> I still need these permissions: Send Messages.",
         "-# Give them to me in the channel's settings, or choose another channel.",
     ]
@@ -349,7 +373,7 @@ async def test_a_switch_names_what_it_does_in_its_colour(bot: SettingsBot, hub: 
 
     screen = await bot.command("counting")
 
-    assert screen.texts[3:5] == ["**Count own reactions**\n🔴 Off", "**Allow bot messages**\n🟢 On"]
+    assert screen.texts[3:5] == [f"**Count own reactions**\n{OFF_ICON} Off", f"**Allow bot messages**\n{ON_ICON} On"]
     own, bots = screen.sections["Count own reactions"], screen.sections["Allow bot messages"]
     assert (own["label"], own["style"]) == ("Switch on", hikari.ButtonStyle.SUCCESS)
     assert (bots["label"], bots["style"]) == ("Switch off", hikari.ButtonStyle.SECONDARY)
@@ -362,14 +386,14 @@ async def test_a_switch_names_what_it_does_in_its_colour(bot: SettingsBot, hub: 
             "Count own reactions",
             Settings(guild_id=GUILD, self_stars=True),
             "self_stars",
-            "**Count own reactions**\n🟢 On",
+            f"**Count own reactions**\n{ON_ICON} On",
             "Switch off",
         ),
         (
             "Allow bot messages",
             Settings(guild_id=GUILD, filter_bots=True),
             "filter_bots",
-            "**Allow bot messages**\n🔴 Off",
+            f"**Allow bot messages**\n{OFF_ICON} Off",
             "Switch on",
         ),
     ],
@@ -398,7 +422,7 @@ async def test_a_hub_refusal_leaves_the_panel_unchanged(bot: SettingsBot, hub: F
     reply = bot.replied_screen()
     assert reply.accent == 0xE24B4A
     assert reply.texts == [
-        "### ❌ Setting not accepted",
+        f"### {ERROR_ICON} Setting not accepted",
         "The starboard doesn't take one of these values.",
         "-# Change it and try again.",
     ]
@@ -468,7 +492,7 @@ async def test_counting_modal_clears_remove_at_when_empty(bot: SettingsBot, hub:
         (
             ("3", "3"),
             [
-                "### ❌ Numbers don't fit",
+                f"### {ERROR_ICON} Numbers don't fit",
                 "'Post removed at' is 3, but it has to be below the reactions needed (3).",
                 "-# Lower it, or raise the reactions needed.",
             ],
@@ -476,7 +500,7 @@ async def test_counting_modal_clears_remove_at_when_empty(bot: SettingsBot, hub:
         (
             ("4", "9"),
             [
-                "### ❌ Numbers don't fit",
+                f"### {ERROR_ICON} Numbers don't fit",
                 "'Post removed at' is 9, but it has to be below the reactions needed (4).",
                 "-# Lower it, or raise the reactions needed.",
             ],
@@ -485,9 +509,12 @@ async def test_counting_modal_clears_remove_at_when_empty(bot: SettingsBot, hub:
         (("1001", ""), NUMBER_NOT_ACCEPTED),
         (
             ("three", ""),
-            ["### ❌ Not a number", "I can't read three as a number.", "-# Type a whole number, such as 3."],
+            [f"### {ERROR_ICON} Not a number", "I can't read three as a number.", "-# Type a whole number, such as 3."],
         ),
-        (("3", "-1"), ["### ❌ Not a number", "I can't read -1 as a number.", "-# Type a whole number, such as 3."]),
+        (
+            ("3", "-1"),
+            [f"### {ERROR_ICON} Not a number", "I can't read -1 as a number.", "-# Type a whole number, such as 3."],
+        ),
     ],
     ids=["remove-at-at-required", "remove-at-above-required", "zero", "above-1000", "word", "negative"],
 )
@@ -528,7 +555,7 @@ async def test_counting_modal_says_when_the_hub_is_out_of_reach(bot: SettingsBot
     reply = refused(submitted)
     assert reply.accent == 0xE24B4A
     assert reply.texts == [
-        "### ❌ Not reachable right now",
+        f"### {ERROR_ICON} Not reachable right now",
         "I can't reach my data at the moment. Try again in a minute.",
     ]
     submitted.edit_initial_response.assert_not_awaited()
@@ -573,19 +600,27 @@ async def test_emojis_modal_writes_both_lists(bot: SettingsBot, hub: FakeHub, mi
         (("", ""), PLUS_EMPTY),
         (
             ("⭐ 👍", "👍"),
-            ["### ❌ Emoji given twice", "👍 comes up twice.", "-# Give each emoji once, in plus or in minus."],
+            [
+                f"### {ERROR_ICON} Emoji given twice",
+                "👍 comes up twice.",
+                "-# Give each emoji once, in plus or in minus.",
+            ],
         ),
         (
             ("⭐👍👌😀😁😂🤣😃", "👎😐😡"),
             [
-                "### ❌ Too many emojis",
+                f"### {ERROR_ICON} Too many emojis",
                 "That's 11 emojis, but the board takes at most 10, plus and minus together.",
                 "-# Choose fewer.",
             ],
         ),
         (
             ("⭐ star", ""),
-            ["### ❌ Not an emoji I can count", "I can't count star.", "-# Use standard emojis or this server's own."],
+            [
+                f"### {ERROR_ICON} Not an emoji I can count",
+                "I can't count star.",
+                "-# Use standard emojis or this server's own.",
+            ],
         ),
     ],
     ids=["dash-plus", "empty-plus", "twice", "more-than-ten", "not-an-emoji"],
@@ -610,7 +645,7 @@ async def test_language_select_marks_the_stored_language(bot: SettingsBot, hub: 
     guilds.locales[GUILD] = "de"
 
     overview = await bot.command("overview")
-    await bot.click(overview, "🌐 Language")
+    await bot.click(overview, f"{LANGUAGE_ICON} Language")
 
     screen = bot.updated_screen()
     assert screen.texts == [
@@ -629,7 +664,7 @@ async def test_language_select_writes_the_locale_and_the_next_page_speaks_it(bot
     _, guilds, _ = hub
     guilds.locales[GUILD] = "en-US"
     overview = await bot.command("overview")
-    await bot.click(overview, "🌐 Language")
+    await bot.click(overview, f"{LANGUAGE_ICON} Language")
 
     await bot.click(bot.updated_screen(), "Choose a language", "de")
 
@@ -638,13 +673,13 @@ async def test_language_select_writes_the_locale_and_the_next_page_speaks_it(bot
     assert language.texts[1] == "**Server language**\n🇩🇪 Deutsch"
     assert [option["default"] for option in language.selects["Choose a language"]["options"]] == [True, False]
     await bot.click(language, "Back to overview")
-    assert bot.updated_screen().texts[-1] == "**🌐 Language**\n🇩🇪 Deutsch"
+    assert bot.updated_screen().texts[-1] == f"**{LANGUAGE_ICON} Language**\n🇩🇪 Deutsch"
 
 
 async def test_language_select_reports_an_unknown_guild_and_tries_again(bot: SettingsBot, hub: FakeHub) -> None:
     _, guilds, _ = hub
     overview = await bot.command("overview")
-    await bot.click(overview, "🌐 Language")
+    await bot.click(overview, f"{LANGUAGE_ICON} Language")
 
     async def register(guild_id: int, *, preferred_locale: str, member_count: int | None) -> str:
         guilds.locales[guild_id] = preferred_locale
@@ -671,8 +706,26 @@ async def test_a_panel_from_before_a_restart_still_answers(bot: SettingsBot, hub
         await restarted.client.stop()
 
     assert configs.configs[GUILD].settings.self_stars
-    assert screen.texts[3] == "**Count own reactions**\n🟢 On"
+    assert screen.texts[3] == f"**Count own reactions**\n{ON_ICON} On"
     assert restarted.updated_screen().texts == OVERVIEW
+
+
+async def test_a_panel_from_before_a_restart_shows_the_icons_the_new_process_has(
+    bot: SettingsBot, hub: FakeHub
+) -> None:
+    _, _, connection = hub
+    counting = await bot.command("counting")
+
+    restarted = await started_bot(connection, icons=())
+    try:
+        await restarted.click(counting, "Count own reactions")
+    finally:
+        await restarted.client.stop()
+
+    screen = restarted.updated_screen()
+    assert screen.texts[0].startswith("## Counting\n")
+    assert screen.texts[3] == "**Count own reactions**\nOn"
+    assert "emoji" not in screen.buttons["Back to overview"]
 
 
 async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
@@ -680,25 +733,25 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
     stored(configs, Settings(guild_id=GUILD, enabled=True, channel_id=CHANNEL, required=4, remove_at=1), up("⭐"))
 
     overview = await bot.command("overview", locale=hikari.Locale.DE)
-    await bot.click(overview, "🔢 Zählen", locale=hikari.Locale.DE)
+    await bot.click(overview, f"{COUNTING_ICON} Zählen", locale=hikari.Locale.DE)
     counting = bot.updated_screen()
     modal = Modal(await bot.click(counting, "Nötige Reaktionen", locale=hikari.Locale.DE))
 
     assert overview.texts == [
         "## Starboard-Einstellungen\n-# So arbeitet das Starboard auf diesem Server. "
         "Öffne einen Bereich, um ihn zu ändern.",
-        "**📌 Board**\n<#200> · 🟢 An",
-        "**🔢 Zählen**\n4 nötig · entfernt bei 1",
-        "**⭐ Emojis**\nPlus ⭐ · Minus keine",
-        "**🌐 Sprache**\n🇺🇸 English",
+        f"**{BOARD_ICON} Board**\n<#200> · {ON_ICON} An",
+        f"**{COUNTING_ICON} Zählen**\n4 nötig · entfernt bei 1",
+        f"**{EMOJIS_ICON} Emojis**\nPlus ⭐ · Minus keine",
+        f"**{LANGUAGE_ICON} Sprache**\n🇺🇸 English",
     ]
-    assert overview.sections["📌 Board"]["label"] == "Öffnen"
+    assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"
     assert counting.texts == [
-        "## 🔢 Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
+        f"## {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
         "**Nötige Reaktionen**\n4",
         "**Post entfernt bei**\n1",
-        "**Eigene Reaktionen zählen**\n🔴 Aus",
-        "**Bot-Nachrichten zulassen**\n🟢 An",
+        f"**Eigene Reaktionen zählen**\n{OFF_ICON} Aus",
+        f"**Bot-Nachrichten zulassen**\n{ON_ICON} An",
     ]
     assert {heading: accessory["label"] for heading, accessory in counting.sections.items()} == {
         "Nötige Reaktionen": "Zahlen ändern",

@@ -4,15 +4,25 @@ import hikari
 import pytest
 from google.protobuf.field_mask_pb2 import FieldMask
 from librebots.starboard.v1.starboard_pb2 import Config, Settings, UpdateSettingsRequest
-from settings_bot import COUNTING_HEADER, GUILD, STARBOARD, FakeHub, SettingsBot
+from settings_bot import (
+    COUNTING_HEADER,
+    COUNTING_ICON,
+    ERROR_ICON,
+    GUILD,
+    OFF_ICON,
+    ON_ICON,
+    STARBOARD,
+    FakeHub,
+    SettingsBot,
+)
 
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
 DEFAULT_PAGE = [
     COUNTING_HEADER,
     "**Reactions needed**\n3",
     f"**Post removed at**\n2\n{REMOVE_AT_DEFAULT}",
-    "**Count own reactions**\n🔴 Off",
-    "**Allow bot messages**\n🟢 On",
+    f"**Count own reactions**\n{OFF_ICON} Off",
+    f"**Allow bot messages**\n{ON_ICON} On",
 ]
 
 
@@ -40,11 +50,11 @@ async def test_counting_page_speaks_the_callers_language(bot: SettingsBot, hub: 
     screen = await bot.command("counting", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        "## 🔢 Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
+        f"## {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
         "**Nötige Reaktionen**\n4",
         "**Post entfernt bei**\n1",
-        "**Eigene Reaktionen zählen**\n🟢 An",
-        "**Bot-Nachrichten zulassen**\n🔴 Aus",
+        f"**Eigene Reaktionen zählen**\n{ON_ICON} An",
+        f"**Bot-Nachrichten zulassen**\n{OFF_ICON} Aus",
     ]
 
 
@@ -116,7 +126,7 @@ async def test_counting_refuses_a_required_count_at_or_below_remove_at(
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Numbers don't fit",
+        f"### {ERROR_ICON} Numbers don't fit",
         f"'Post removed at' is 2, but it has to be below the reactions needed ({required}).",
         "-# Lower it, or raise the reactions needed.",
     ]
@@ -142,7 +152,7 @@ async def test_counting_refuses_remove_at_at_or_above_required(
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Numbers don't fit",
+        f"### {ERROR_ICON} Numbers don't fit",
         f"'Post removed at' is {removed}, but it has to be below the reactions needed ({required}).",
         "-# Lower it, or raise the reactions needed.",
     ]
@@ -153,13 +163,15 @@ async def test_counting_refusal_speaks_the_callers_language(bot: SettingsBot, hu
     screen = await bot.command("counting", option("remove-at", 5), locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        "### ❌ Zahlen passen nicht zusammen",
+        f"### {ERROR_ICON} Zahlen passen nicht zusammen",
         "„Post entfernt bei“ ist 5, muss aber unter den nötigen Reaktionen (3) liegen.",
         "-# Senke den Wert oder erhöhe die nötigen Reaktionen.",
     ]
 
 
-@pytest.mark.parametrize(("value", "filtered", "shown"), [(True, False, "🟢 On"), (False, True, "🔴 Off")])
+@pytest.mark.parametrize(
+    ("value", "filtered", "shown"), [(True, False, f"{ON_ICON} On"), (False, True, f"{OFF_ICON} Off")]
+)
 async def test_counting_maps_bot_messages_to_the_opposite_filter(
     bot: SettingsBot, hub: FakeHub, value: bool, filtered: bool, shown: str
 ) -> None:
@@ -186,7 +198,7 @@ async def test_counting_sets_own_reactions(bot: SettingsBot, hub: FakeHub) -> No
             settings=Settings(guild_id=GUILD, self_stars=True), update_mask=FieldMask(paths=["self_stars"])
         )
     ]
-    assert screen.texts == [*DEFAULT_PAGE[:3], "**Count own reactions**\n🟢 On", DEFAULT_PAGE[4]]
+    assert screen.texts == [*DEFAULT_PAGE[:3], f"**Count own reactions**\n{ON_ICON} On", DEFAULT_PAGE[4]]
 
 
 async def test_counting_keeps_a_stored_remove_at_when_other_options_change(bot: SettingsBot, hub: FakeHub) -> None:
@@ -204,5 +216,5 @@ async def test_counting_keeps_a_stored_remove_at_when_other_options_change(bot: 
     assert screen.texts[1:4] == [
         "**Reactions needed**\n6",
         "**Post removed at**\n2",
-        "**Count own reactions**\n🟢 On",
+        f"**Count own reactions**\n{ON_ICON} On",
     ]

@@ -7,7 +7,21 @@ import pytest
 from google.protobuf.field_mask_pb2 import FieldMask
 from hub_fakes import FakeConfigService
 from librebots.starboard.v1.starboard_pb2 import Config, Settings, UpdateSettingsRequest
-from settings_bot import BOARD_HEADER, BOARD_PERMISSIONS, CHANNEL, GUILD, STARBOARD, FakeHub, SettingsBot, role
+from settings_bot import (
+    BOARD_HEADER,
+    BOARD_ICON,
+    BOARD_PERMISSIONS,
+    CHANNEL,
+    ERROR_ICON,
+    GUILD,
+    OFF_ICON,
+    ON_ICON,
+    STARBOARD,
+    WARNING_ICON,
+    FakeHub,
+    SettingsBot,
+    role,
+)
 
 MODERATORS = hikari.Snowflake(500)
 CHOSEN_CHANNEL = hikari.CommandInteractionOption(
@@ -18,8 +32,8 @@ OFF = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOL
 ALL_FIVE = "View Channel, Send Messages, Read Message History, Add Reactions, Attach Files"
 BOARD_CHANNEL = "**Channel**\n<#200>"
 NO_BOARD_CHANNEL = "**Channel**\nNo channel yet\n-# Choose one in the menu below."
-SWITCHED_ON = "**Status**\n🟢 On"
-SWITCHED_OFF = "**Status**\n🔴 Off"
+SWITCHED_ON = f"**Status**\n{ON_ICON} On"
+SWITCHED_OFF = f"**Status**\n{OFF_ICON} Off"
 PERMISSIONS_HINT = "-# Give them to me in the channel's settings, or choose another channel."
 
 
@@ -49,9 +63,9 @@ async def test_board_page_speaks_the_callers_language(bot: SettingsBot) -> None:
     screen = await bot.command("board", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        "## 📌 Board\n-# Wohin die Nachrichten mit Sternen kommen und ob das Board an ist.",
+        f"## {BOARD_ICON} Board\n-# Wohin die Nachrichten mit Sternen kommen und ob das Board an ist.",
         "**Kanal**\nNoch kein Kanal\n-# Wähle einen im Menü darunter.",
-        "**Status**\n🔴 Aus",
+        f"**Status**\n{OFF_ICON} Aus",
     ]
 
 
@@ -106,7 +120,7 @@ async def test_board_cannot_switch_on_without_a_channel(bot: SettingsBot, hub: F
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ No board channel",
+        f"### {ERROR_ICON} No board channel",
         "The board needs a channel before it can switch on.",
         "-# Choose one with the channel option.",
     ]
@@ -128,7 +142,7 @@ async def test_board_names_the_missing_permissions(
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Missing permissions",
+        f"### {ERROR_ICON} Missing permissions",
         "In <#200> I still need these permissions: Add Reactions, Attach Files.",
         PERMISSIONS_HINT,
     ]
@@ -145,7 +159,7 @@ async def test_board_page_warns_about_lost_permissions(bot: SettingsBot, hub: Fa
     assert screen.texts == [
         BOARD_HEADER,
         BOARD_CHANNEL,
-        "> ⚠️ **I'm missing permissions in <#200>**\n> Send Messages",
+        f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> Send Messages",
         SWITCHED_ON,
     ]
 
@@ -165,7 +179,7 @@ async def test_board_switches_off_without_checks(bot: SettingsBot, hub: FakeHub)
     assert screen.texts == [
         BOARD_HEADER,
         BOARD_CHANNEL,
-        f"> ⚠️ **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
+        f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
         SWITCHED_OFF,
     ]
 
@@ -180,7 +194,7 @@ async def test_board_page_warns_when_the_board_channel_is_gone(bot: SettingsBot,
     assert screen.texts == [
         BOARD_HEADER,
         BOARD_CHANNEL,
-        f"> ⚠️ **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
+        f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
         SWITCHED_ON,
     ]
 
@@ -200,7 +214,7 @@ async def test_board_switches_off_when_the_board_channel_is_gone(bot: SettingsBo
     assert screen.texts == [
         BOARD_HEADER,
         BOARD_CHANNEL,
-        f"> ⚠️ **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
+        f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
         SWITCHED_OFF,
     ]
 
@@ -214,7 +228,7 @@ async def test_board_refuses_switching_on_when_the_board_channel_is_gone(bot: Se
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Missing permissions",
+        f"### {ERROR_ICON} Missing permissions",
         f"In <#200> I still need these permissions: {ALL_FIVE}.",
         PERMISSIONS_HINT,
     ]
@@ -248,7 +262,7 @@ async def test_the_page_reports_an_unknown_guild_and_tries_again(bot: SettingsBo
         (
             "REASON_INVALID_SETTING",
             [
-                "### ❌ Setting not accepted",
+                f"### {ERROR_ICON} Setting not accepted",
                 "The starboard doesn't take one of these values.",
                 "-# Change it and try again.",
             ],
@@ -256,7 +270,7 @@ async def test_the_page_reports_an_unknown_guild_and_tries_again(bot: SettingsBo
         (
             "REASON_LIMIT_REACHED",
             [
-                "### ❌ Too many",
+                f"### {ERROR_ICON} Too many",
                 "That's more than the starboard can hold: at most 10 emojis in all.",
                 "-# Choose fewer.",
             ],
@@ -283,7 +297,7 @@ async def test_board_ignores_overwrites_of_roles_it_lacks(bot: SettingsBot, hub:
     screen = await bot.command("board", CHOSEN_CHANNEL)
 
     assert screen.texts == [
-        "### ❌ Missing permissions",
+        f"### {ERROR_ICON} Missing permissions",
         "In <#200> I still need these permissions: Add Reactions, Attach Files.",
         PERMISSIONS_HINT,
     ]

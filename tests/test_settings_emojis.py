@@ -14,7 +14,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     SetEmojisRequest,
     Settings,
 )
-from settings_bot import EMOJIS_HEADER, GUILD, STARBOARD, FakeHub, SettingsBot
+from settings_bot import EMOJIS_HEADER, EMOJIS_ICON, ERROR_ICON, GUILD, STARBOARD, FakeHub, SettingsBot
 
 PARTY = hikari.Snowflake(400)
 ELSEWHERE = hikari.Snowflake(401)
@@ -61,7 +61,7 @@ async def test_emojis_page_speaks_the_callers_language(bot: SettingsBot) -> None
     screen = await bot.command("emojis", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        "## ⭐ Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
+        f"## {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
         "**Plus**\n-# Zählen für eine Nachricht\n# ⭐",
         "**Minus**\n-# Zählen gegen eine Nachricht\n*keine*",
         "-# 1 von 10 Emojis, plus und minus zusammen",
@@ -170,7 +170,7 @@ async def test_emojis_refuse_a_custom_emoji_of_another_server(bot: SettingsBot, 
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, ELSEWHERE)
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Not an emoji I can count",
+        f"### {ERROR_ICON} Not an emoji I can count",
         "I can't count <:elsewhere:401>.",
         "-# Use standard emojis or this server's own.",
     ]
@@ -188,7 +188,7 @@ async def test_emojis_refuse_a_custom_emoji_discord_cannot_look_up(bot: Settings
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, 2**64 - 1)
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Not an emoji I can count",
+        f"### {ERROR_ICON} Not an emoji I can count",
         "I can't count <:x:18446744073709551615>.",
         "-# Use standard emojis or this server's own.",
     ]
@@ -203,7 +203,7 @@ async def test_emojis_refuse_a_custom_emoji_id_beyond_64_bits(bot: SettingsBot, 
     bot.rest.fetch_emoji.assert_not_awaited()
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Not an emoji I can count",
+        f"### {ERROR_ICON} Not an emoji I can count",
         "I can't count <:x:18446744073709551616>.",
         "-# Use standard emojis or this server's own.",
     ]
@@ -228,7 +228,7 @@ async def test_emojis_refuse_text(bot: SettingsBot, hub: FakeHub, name: str, typ
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Not an emoji I can count",
+        f"### {ERROR_ICON} Not an emoji I can count",
         f"I can't count {piece}.",
         "-# Use standard emojis or this server's own.",
     ]
@@ -242,7 +242,7 @@ async def test_emojis_refuse_an_empty_plus(bot: SettingsBot, hub: FakeHub) -> No
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Plus can't be empty",
+        f"### {ERROR_ICON} Plus can't be empty",
         "At least one emoji has to count for a message.",
         "-# Give plus one emoji or more.",
     ]
@@ -275,7 +275,7 @@ async def test_emojis_refuse_a_duplicate(
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Emoji given twice",
+        f"### {ERROR_ICON} Emoji given twice",
         f"{twice} comes up twice.",
         "-# Give each emoji once, in plus or in minus.",
     ]
@@ -298,7 +298,7 @@ async def test_emojis_refuse_more_than_ten(bot: SettingsBot, hub: FakeHub, typed
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### ❌ Too many emojis",
+        f"### {ERROR_ICON} Too many emojis",
         "That's 11 emojis, but the board takes at most 10, plus and minus together.",
         "-# Choose fewer.",
     ]
@@ -330,12 +330,12 @@ async def test_emojis_report_an_unknown_guild_and_try_again(bot: SettingsBot, hu
     [
         (
             "REASON_INVALID_EMOJI",
-            ["### ❌ Emoji not accepted", "I can't use this emoji for the board.", "-# Choose another one."],
+            [f"### {ERROR_ICON} Emoji not accepted", "I can't use this emoji for the board.", "-# Choose another one."],
         ),
         (
             "REASON_LIMIT_REACHED",
             [
-                "### ❌ Too many",
+                f"### {ERROR_ICON} Too many",
                 "That's more than the starboard can hold: at most 10 emojis in all.",
                 "-# Choose fewer.",
             ],
