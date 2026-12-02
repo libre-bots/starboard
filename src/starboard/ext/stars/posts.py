@@ -38,6 +38,15 @@ _LINES_BESIDE_AVATAR = 3
 _MEDIA_TYPES = ("image/", "video/")
 _MEDIA_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".mp4", ".mov", ".webm")
 _MARKDOWN = re.compile(r"([\\*_~`|\[\]()])")
+# Where a GIF site keeps the looping image of the video Discord shows, as found on real media URLs of each site.
+_GIF_OF_VIDEO = (
+    (
+        re.compile(r"https://media\d*\.tenor\.com/(?:m/)?([\w-]+)AAAPo/([\w.-]+)\.mp4(?:\?\S*)?"),
+        r"https://media.tenor.com/\1AAAAd/\2.gif",
+    ),
+    (re.compile(r"(https://media\d*\.giphy\.com/media/(?:[\w.-]+/)+)giphy\.mp4(?:\?\S*)?"), r"\1giphy.gif"),
+)
+_ANIMATED_THUMBNAIL = re.compile(r"https://static\.klipy\.com/\S+\.webp(?:\?\S*)?|https://\S+\.gif(?:\?\S*)?", re.I)
 
 
 def post_layout(
@@ -102,7 +111,15 @@ def post_layout(
     for embed in shown.embeds[: settings.max_embeds]:
         # Discord plays a proxied video (a GIF, a video file) itself; a preview without text is an image link.
         if embed.video is not None and embed.video.proxy_url:
-            media.append(ui.MediaGalleryItem(embed.video.url))
+            video = embed.video.url
+            # A gallery loops a GIF silently only as an image; it gives a video controls.
+            looping = next(
+                (found.expand(gif) for pattern, gif in _GIF_OF_VIDEO if (found := pattern.fullmatch(video))), None
+            )
+            thumbnail = "" if embed.thumbnail is None else embed.thumbnail.url
+            if looping is None and _ANIMATED_THUMBNAIL.fullmatch(thumbnail):
+                looping = thumbnail
+            media.append(ui.MediaGalleryItem(looping or video))
             continue
         picture = embed.image or embed.thumbnail
         if not embed.title and not embed.description:

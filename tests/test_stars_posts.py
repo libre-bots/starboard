@@ -157,19 +157,67 @@ async def test_shows_images_videos_and_previews_in_one_gallery(engine: Engine, d
     assert post.texts == ["**Alice**\nLook at this", "-# 📎 report.pdf", TIME]
 
 
-async def test_a_gif_link_shows_only_the_gif(engine: Engine, discord: Discord) -> None:
+async def test_a_klipy_gif_shows_as_its_animated_thumbnail(engine: Engine, discord: Discord) -> None:
+    media = "https://static.klipy.com/ii/c3a19a0b747a76e98651f2b9a3cca5ff/ff/5b"
     gif = preview(
         type="gifv",
         url=KLIPY,
-        title="Dancing Star GIF",
-        thumbnail=picture("https://static.klipy.com/star.png"),
-        video=picture("https://static.klipy.com/star.mp4"),
+        title="Charlie Day GIF",
+        provider={"name": "Klipy"},
+        thumbnail=picture(f"{media}/OI3znYmm.webp"),
+        video=picture(f"{media}/z4GeWEMwVV0YtAMrKwMO.mp4"),
     )
 
     post = shown(engine, discord, message(content=KLIPY, embeds=[gif]))
 
     assert post.texts == ["**Alice**", TIME]
-    assert post.media == ["https://static.klipy.com/star.mp4"]
+    assert post.media == [f"{media}/OI3znYmm.webp"]
+
+
+async def test_a_tenor_gif_shows_as_tenors_gif_of_its_video(engine: Engine, discord: Discord) -> None:
+    link = "https://tenor.com/view/rickroll-roll-rick-never-gonna-give-you-up-never-gonna-gif-22954713"
+    gif = preview(
+        type="gifv",
+        url=link,
+        provider={"name": "Tenor"},
+        thumbnail=picture("https://media.tenor.com/x8v1oNUOmg4AAAAe/rickroll-roll.png"),
+        video=picture("https://media.tenor.com/x8v1oNUOmg4AAAPo/rickroll-roll.mp4"),
+    )
+
+    post = shown(engine, discord, message(content=link, embeds=[gif]))
+
+    assert post.texts == ["**Alice**", TIME]
+    assert post.media == ["https://media.tenor.com/x8v1oNUOmg4AAAAd/rickroll-roll.gif"]
+
+
+async def test_a_giphy_gif_shows_as_giphys_gif_of_its_video(engine: Engine, discord: Discord) -> None:
+    folder = "https://media2.giphy.com/media/v1.Y2lkPTc5MGI3NjEx/Ju7l5y9osyymQ"
+    gif = preview(
+        type="gifv",
+        url="https://giphy.com/gifs/rick-astley-Ju7l5y9osyymQ",
+        provider={"name": "GIPHY"},
+        thumbnail=picture(f"{folder}/giphy_s.gif"),
+        video=picture(f"{folder}/giphy.mp4?cid=1&rid=giphy.mp4"),
+    )
+
+    post = shown(engine, discord, message(embeds=[gif]))
+
+    assert post.media == [f"{folder}/giphy.gif"]
+
+
+@pytest.mark.parametrize("thumbnail", [None, "https://example.org/still.jpg", "https://example.org/still.webp"])
+async def test_a_video_without_an_animated_image_stays_a_video(
+    engine: Engine, discord: Discord, thumbnail: str | None
+) -> None:
+    link = "https://example.org/clip.mp4"
+    video = preview(
+        type="video", url=link, video=picture(link), **({"thumbnail": picture(thumbnail)} if thumbnail else {})
+    )
+
+    post = shown(engine, discord, message(content=link, embeds=[video]))
+
+    assert post.texts == ["**Alice**", TIME]
+    assert post.media == [link]
 
 
 async def test_an_image_link_shows_only_the_image(engine: Engine, discord: Discord) -> None:
