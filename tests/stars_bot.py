@@ -10,7 +10,7 @@ import hikari
 import hikari.iterators
 import pytest
 from hub_fakes import FakeConfigService, FakeEntryService, FakeGuildService, default_config, serving
-from librebots.kit import LOCALES, ApplicationEmojis, Catalog, GuildLanguages, Hub
+from librebots.kit import LOCALES, Catalog, GuildLanguages, Hub
 from librebots.starboard.v1.starboard_pb2 import Config
 from librebots.starboard.v1.starboard_pb2_grpc import EntryServiceStub
 
@@ -25,7 +25,6 @@ ME = 300
 AUTHOR = 400
 ORIGINAL = 500
 ACCENT = 0xEF9F27
-OPEN_ICON = "<:open_1a2b3c4d:808>"
 WHEN = "2026-12-02T12:00:00+00:00"
 LINK = f"https://discord.com/channels/{GUILD}/{CHANNEL}/{ORIGINAL}"
 
@@ -200,10 +199,14 @@ class Discord:
 
 
 class Post:
-    """What a post shows: its accent, its texts in order, the media of its galleries and its thumbnail."""
+    """What a post shows: the count line above it, and in its container the accent, the texts in order, the media of
+    its galleries and its thumbnail."""
 
     def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
-        (container,) = components
+        line, container = components
+        line_payload, _ = line.build()
+        assert line_payload["type"] == hikari.ComponentType.TEXT_DISPLAY
+        self.count_line: str = line_payload["content"]
         self.payload, _ = container.build()
         self.accent = self.payload.get("accent_color")
         self.kinds: list[hikari.ComponentType] = []
@@ -227,7 +230,7 @@ class Post:
 
     @property
     def text_length(self) -> int:
-        return sum(len(text) for text in self.texts)
+        return len(self.count_line) + sum(len(text) for text in self.texts)
 
     @property
     def size(self) -> int:
@@ -237,7 +240,7 @@ class Post:
             nested = [*payload.get("components", ()), *([payload["accessory"]] if "accessory" in payload else [])]
             return 1 + sum(counted(child) for child in nested)
 
-        return counted(self.payload)
+        return 1 + counted(self.payload)
 
 
 class Pauses:
@@ -270,8 +273,8 @@ class Engine:
         cache.get.side_effect = self.configs.get
         self.config_cache: ConfigCache = cache
         self.catalog = Catalog.load(LOCALES, Path(starboard.__file__).parent / "locales")
-        self.icons = create_autospec(ApplicationEmojis, instance=True)
-        self.icons.markup.side_effect = {"open": OPEN_ICON}.get
+        self.texts = create_autospec(Catalog, instance=True)
+        self.texts.text.side_effect = self.catalog.text
         self.pauses = Pauses()
         self.entries = EntryServiceStub(hub.channel)
         self.stars = StarsToPosts(
@@ -279,8 +282,7 @@ class Engine:
             self.config_cache,
             self.entries,
             GuildLanguages(hub),
-            self.catalog,
-            self.icons,
+            self.texts,
             ACCENT,
             sleep=self.pauses.sleep,
         )

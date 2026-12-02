@@ -78,13 +78,16 @@ reviews:
         closes). A step reads the original over REST, counts each person once per board emoji across the original and
         its post (bots never, the author only with self_stars), reports with ReportStars and does what it answers;
         ConfirmPost is tried again for about a minute while the hub is unavailable, a post the hub does not keep is
-        deleted, and different confirmed counts run the step again. Posts are a Components V2 container built in
-        ext/stars/posts.py in the guild's language, sent without pinging anyone, one at a time per board channel; the
-        only delete function reads a message first, deletes only the bot's own, and confirms with ConfirmPostDeleted
-        unless Discord refused. Flag a gateway handler that calls Discord or the hub for a reaction it could drop
-        first, a step that can overlap another of the same message, and a post that could ping. User-facing text comes
-        from the Fluent catalogs in src/starboard/locales, never from
-        hard-coded strings, and every key exists in every language. Replies are Components V2 containers built with risa
+        deleted, and different confirmed counts run the step again. A post, built in ext/stars/posts.py in the
+        guild's language, is a text line (plus emoji, bold count, "|", the message link) above a Components V2
+        container in the bot's colour: the bold name (the avatar beside it only when enough text fills its height),
+        the reply snippet small and quoted, the text, short link previews, one media gallery, and the time small at
+        the bottom, with nothing shown twice. Posts are sent without pinging anyone, one at a time per board channel;
+        the only delete function reads a message first, deletes only the bot's own, and confirms with
+        ConfirmPostDeleted unless Discord refused. Flag a gateway handler that calls Discord or the hub for a reaction
+        it could drop first, a step that can overlap another of the same message, and a post that could ping.
+        User-facing text comes from the Fluent catalogs in src/starboard/locales, never from hard-coded strings, and
+        every key exists in every language. Replies are Components V2 containers built with risa
         that look like kit's: an accent bar in the bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two
         sentences, at most one row of buttons at the bottom. The settings panel in ext/settings/pages.py, which
         /settings overview, board, counting and emojis answer with, is built richer on purpose: a # header with the

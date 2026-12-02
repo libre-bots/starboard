@@ -4,7 +4,7 @@ import re
 
 import hikari
 from hikari.messages import MessageSnapshot
-from librebots.kit import ApplicationEmojis, Catalog
+from librebots.kit import Catalog
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_UP,
     JUMP_LINK_MENTION,
@@ -24,11 +24,17 @@ from starboard.ext.stars.counting import Counts
 __all__ = ["TEXT_LIMIT", "plus_emoji", "post_layout", "settings_not_built_yet"]
 
 TEXT_LIMIT = 4000
+_GALLERY_LIMIT = 10
 _NAME_LIMIT = 40
 _SNIPPET_LIMIT = 100
 _FILES_LIMIT = 300
+_TITLE_LIMIT = 80
+_LINKED_TITLE_LIMIT = 180
+_DESCRIPTION_LIMIT = 100
 _EMBED_LIMIT = 250
-_EMBED_FIELDS = 3
+# Beside a thumbnail, Discord wraps text at about 50 characters, and the thumbnail is as tall as three lines.
+_LINE_WIDTH = 50
+_LINES_BESIDE_AVATAR = 3
 _MEDIA_TYPES = ("image/", "video/")
 _MEDIA_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".mp4", ".mov", ".webm")
 _MARKDOWN = re.compile(r"([\\*_~`|\[\]()])")
@@ -42,14 +48,14 @@ def post_layout(
     plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
     catalog: Catalog,
     locale: str,
-    icons: ApplicationEmojis,
     accent: int,
-) -> ui.Container:
-    """The copy of `original` that the board shows, with its texts in the guild's language `locale`.
+) -> list[ui.TopLevelComponent]:
+    """The post of `original` on the board, with its texts in the guild's language `locale`.
 
-    The author's name and avatar, the text up to `max_content` characters, the replied-to message as a snippet, up to
-    `max_images` images and `max_embeds` embeds, and the count with `plus` beside the link to the original. The text is
-    cut further when the message would hold more than Discord's 4000 characters of text otherwise.
+    A line with `plus`, the count and the link to the original, then a container with the author's name (and avatar
+    when enough text stands beside it), the replied-to message as a snippet, the text up to `max_content` characters,
+    link previews in short, one gallery with up to `max_images` images and the pictures of up to `max_embeds` embeds,
+    and the time. The text is cut further when the message would hold more than Discord's 4000 characters of text.
     """
     settings = config.settings
     author = original.author
@@ -57,21 +63,17 @@ def post_layout(
     snapshot: MessageSnapshot | None = original.message_snapshots[0] if original.message_snapshots else None
     shown: hikari.Message | MessageSnapshot = snapshot or original
 
-    when = f"<t:{int(original.timestamp.timestamp())}:f>"
-    if snapshot is not None:
-        when = f"{when} · {catalog.text(locale, 'starboard-post.forwarded')}"
-    heading = f"### {_escape(_cut(name, _NAME_LIMIT))}\n-# {when}"
-    avatar = ui.Thumbnail(
-        str(author.display_avatar_url), description=catalog.text(locale, "starboard-post.avatar", author=name)
-    )
-
-    reply = ""
+    emoji = "" if plus is None else f"{plus.mention} "
+    count_line = f"{emoji}**{counts.count}** | {original.make_link(guild_id)}"
+    heading = f"**{_escape(_cut(name, _NAME_LIMIT))}**"
     replied = original.referenced_message
     if original.type == hikari.MessageType.REPLY and replied is not None:
         replied_name = "" if replied.author is hikari.UNDEFINED else replied.author.display_name or ""
         label = catalog.text(locale, "starboard-post.reply", author=f"**{_escape(_cut(replied_name, _NAME_LIMIT))}**")
         snippet = _escape(_cut(" ".join((replied.content or "").split()), _SNIPPET_LIMIT))
-        reply = f"> -# {label}: {snippet}" if snippet else f"> -# {label}"
+        heading += f"\n> -# {label}: {snippet}" if snippet else f"\n> -# {label}"
+    stamp = f"<t:{int(original.timestamp.timestamp())}:f>"
+    when = f"-# {stamp}" if snapshot is None else f"-# {catalog.text(locale, 'starboard-post.forwarded')} · {stamp}"
 
     media_files = [
         attachment
@@ -95,45 +97,50 @@ def post_layout(
     files = _cut(f"-# 📎 {' · '.join(other_files)}", _FILES_LIMIT) if other_files else ""
 
     content = shown.content or ""
-    embeds: list[ui.ContainerChild] = []
-    embed_texts: list[str] = []
+    previews: list[str] = []
+    attached = len(media)
     for embed in shown.embeds[: settings.max_embeds]:
-        lines: list[str] = []
-        if embed.author is not None and embed.author.name:
-            lines.append(f"-# {_escape(embed.author.name)}")
-        if embed.title:
-            lines.append(f"**[{_escape(embed.title)}]({embed.url})**" if embed.url else f"**{_escape(embed.title)}**")
-        if embed.description:
-            lines.append(embed.description)
-        lines.extend(f"**{_escape(field.name)}**\n{field.value}" for field in embed.fields[:_EMBED_FIELDS])
-        text = _cut("\n".join(f"> {line}" for line in "\n".join(lines).splitlines()), _EMBED_LIMIT)
+        # Discord plays a proxied video (a GIF, a video file) itself; a preview without text is an image link.
+        if embed.video is not None and embed.video.proxy_url:
+            media.append(ui.MediaGalleryItem(embed.video.url))
+            continue
         picture = embed.image or embed.thumbnail
-        if not text and embed.video is not None and embed.video.proxy_url:
-            picture = embed.video
-            # Discord hides a GIF's link when the link is all the message says.
-            if content.strip() == embed.url:
-                content = ""
-        if text:
-            embed_texts.append(text)
-            embeds.append(ui.TextDisplay(text))
+        if not embed.title and not embed.description:
+            if picture is not None:
+                media.append(ui.MediaGalleryItem(picture.url))
+            continue
+        lines: list[str] = []
+        if embed.title:
+            title = _escape(_cut(" ".join(embed.title.split()), _TITLE_LIMIT))
+            linked = f"> **[{title}]({embed.url})**"
+            lines.append(linked if embed.url and len(linked) <= _LINKED_TITLE_LIMIT else f"> **{title}**")
+        if embed.description:
+            lines.append(f"> -# {_escape(_cut(' '.join(embed.description.split()), _DESCRIPTION_LIMIT))}")
+        previews.append(_cut("\n".join(lines), _EMBED_LIMIT))
         if picture is not None:
-            embeds.append(ui.MediaGallery(ui.MediaGalleryItem(picture.url)))
+            media.append(ui.MediaGalleryItem(picture.url))
+    # The media or the preview Discord made of a message that is only a link stands for the link.
+    only_a_link = len(content.split()) == 1 and content.strip().startswith(("https://", "http://"))
+    if only_a_link and (previews or len(media) > attached):
+        content = ""
 
-    count = f"{plus.mention} **{counts.count}**" if plus is not None else f"**{counts.count}**"
-    jump, arrow = original.make_link(guild_id), icons.markup("open")
-    footer = f"{count} · {arrow} {jump}" if arrow else f"{count} · {jump}"
-
-    room = TEXT_LIMIT - sum(len(text) for text in (heading, reply, files, *embed_texts, footer))
+    room = TEXT_LIMIT - sum(len(text) for text in (count_line, heading, *previews, files, when)) - 1
     content = _cut(content, min(settings.max_content, room))
-    children: list[ui.ContainerChild] = [ui.Section(ui.TextDisplay(heading), accessory=avatar)]
-    children.extend(ui.TextDisplay(text) for text in (reply, content) if text)
+    text = f"{heading}\n{content}" if content else heading
+    top: ui.ContainerChild = ui.TextDisplay(text)
+    if sum(1 + len(line) // _LINE_WIDTH for line in text.splitlines()) >= _LINES_BESIDE_AVATAR:
+        avatar = ui.Thumbnail(
+            str(author.display_avatar_url), description=catalog.text(locale, "starboard-post.avatar", author=name)
+        )
+        top = ui.Section(ui.TextDisplay(text), accessory=avatar)
+    children: list[ui.ContainerChild] = [top]
+    children.extend(ui.TextDisplay(preview) for preview in previews)
     if media:
-        children.append(ui.MediaGallery(*media))
+        children.append(ui.MediaGallery(*media[:_GALLERY_LIMIT]))
     if files:
         children.append(ui.TextDisplay(files))
-    children.extend(embeds)
-    children.extend((ui.Separator(), ui.TextDisplay(footer)))
-    return ui.Container(*children, accent_color=accent)
+    children.append(ui.TextDisplay(when))
+    return [ui.TextDisplay(count_line), ui.Container(*children, accent_color=accent)]
 
 
 def plus_emoji(config: Config, original: hikari.Message) -> hikari.UnicodeEmoji | hikari.CustomEmoji | None:

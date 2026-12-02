@@ -6,7 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 
 import hikari
-from librebots.kit import ApplicationEmojis, Catalog, GuildLanguages, HubError, HubUnavailableError, call_hub
+from librebots.kit import Catalog, GuildLanguages, HubError, HubUnavailableError, call_hub
 from librebots.starboard.v1.starboard_pb2 import (
     Action,
     Config,
@@ -49,7 +49,6 @@ class StarsToPosts:
         entries: EntryServiceStub,
         languages: GuildLanguages,
         catalog: Catalog,
-        icons: ApplicationEmojis,
         accent: int,
         *,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -59,7 +58,6 @@ class StarsToPosts:
         self._entries = entries
         self._languages = languages
         self._catalog = catalog
-        self._icons = icons
         self._accent = accent
         self._sleep = sleep
         self._board_locks: collections.defaultdict[int, asyncio.Lock] = collections.defaultdict(asyncio.Lock)
@@ -229,14 +227,14 @@ class StarsToPosts:
         original: hikari.Message,
         counts: Counts,
         plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
-    ) -> ui.Container:
+    ) -> list[ui.TopLevelComponent]:
         """The post's layout in the guild's language; logs once per guild each setting the post cannot follow yet."""
         for name in settings_not_built_yet(config):
             if (guild_id, name) not in self._logged_settings:
                 self._logged_settings.add((guild_id, name))
                 _LOGGER.info("Guild %s set %s, which posts cannot follow yet; they use the default", guild_id, name)
         locale = await self._languages.locale(guild_id)
-        return post_layout(original, guild_id, counts, config, plus, self._catalog, locale, self._icons, self._accent)
+        return post_layout(original, guild_id, counts, config, plus, self._catalog, locale, self._accent)
 
     async def _fetch_message_or_none(self, channel_id: int, message_id: int) -> hikari.Message | None:
         try:

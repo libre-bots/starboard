@@ -17,29 +17,17 @@ from librebots.starboard.v1.starboard_pb2 import (
     Tier,
 )
 from risa import ui
-from stars_bot import (
-    ACCENT,
-    CHANNEL,
-    GUILD,
-    LINK,
-    OPEN_ICON,
-    ORIGINAL,
-    WHEN,
-    Discord,
-    Engine,
-    Post,
-    board_config,
-    message,
-    user,
-)
+from stars_bot import ACCENT, CHANNEL, GUILD, LINK, ORIGINAL, WHEN, Discord, Engine, Post, board_config, message, user
 
 from starboard.ext.stars.counting import Counts
 from starboard.ext.stars.posts import TEXT_LIMIT, plus_emoji, post_layout, settings_not_built_yet
 
 STAR = "⭐"
 THREE = Counts(upvotes=3, downvotes=0)
-HEADING = f"### Alice\n-# <t:{int(datetime.fromisoformat(WHEN).timestamp())}:f>"
-FOOTER = f"{STAR} **3** · {OPEN_ICON} {LINK}"
+COUNT_LINE = f"{STAR} **3** | {LINK}"
+TIME = f"-# <t:{int(datetime.fromisoformat(WHEN).timestamp())}:f>"
+LONG_TEXT = "A message long enough to stand beside the avatar of its author"
+KLIPY = "https://klipy.com/gifs/dancing-star"
 
 
 def attachment(number: int, filename: str, content_type: str | None, **fields: Any) -> dict[str, Any]:
@@ -55,12 +43,12 @@ def attachment(number: int, filename: str, content_type: str | None, **fields: A
     }
 
 
-def embed(**fields: Any) -> dict[str, Any]:
+def picture(url: str, proxied: bool = True) -> dict[str, Any]:
+    return {"url": url, **({"proxy_url": f"https://images-ext-1.discordapp.net/external/x/{url}"} if proxied else {})}
+
+
+def preview(**fields: Any) -> dict[str, Any]:
     return {"type": "rich", **fields}
-
-
-def image(url: str) -> dict[str, Any]:
-    return {"url": url, "proxy_url": f"https://images-ext-1.discordapp.net/external/{url}"}
 
 
 def shown(
@@ -74,42 +62,65 @@ def shown(
     discord.add(payload)
     original = discord.entities.deserialize_message({**payload, "reactions": discord.reactions_of(int(payload["id"]))})
     config = config or board_config()
-    layout = post_layout(
-        original, GUILD, counts, config, plus_emoji(config, original), engine.catalog, locale, engine.icons, ACCENT
-    )
+    layout = post_layout(original, GUILD, counts, config, plus_emoji(config, original), engine.catalog, locale, ACCENT)
     return Post(ui.render(layout).components)
 
 
-async def test_shows_the_author_the_text_and_the_count_with_the_link(engine: Engine, discord: Discord) -> None:
+async def test_shows_the_count_above_and_the_message_with_its_time_below(engine: Engine, discord: Discord) -> None:
     post = shown(engine, discord, message())
 
+    assert post.count_line == COUNT_LINE
     assert post.accent == ACCENT
-    assert post.texts == [HEADING, "Look at this", FOOTER]
-    assert post.kinds == [
-        hikari.ComponentType.SECTION,
-        hikari.ComponentType.TEXT_DISPLAY,
-        hikari.ComponentType.SEPARATOR,
-        hikari.ComponentType.TEXT_DISPLAY,
-    ]
+    assert post.texts == ["**Alice**\nLook at this", TIME]
+    assert post.kinds == [hikari.ComponentType.TEXT_DISPLAY, hikari.ComponentType.TEXT_DISPLAY]
+
+
+async def test_shows_the_avatar_beside_text_long_enough_to_fill_its_height(engine: Engine, discord: Discord) -> None:
+    post = shown(engine, discord, message(content=LONG_TEXT))
+
+    assert post.kinds == [hikari.ComponentType.SECTION, hikari.ComponentType.TEXT_DISPLAY]
+    assert post.texts == [f"**Alice**\n{LONG_TEXT}", TIME]
     assert post.thumbnail["media"]["url"].startswith("https://cdn.discordapp.com/embed/avatars/")
     assert post.thumbnail["description"] == "Alice's avatar"
 
 
-async def test_speaks_the_guilds_language(engine: Engine, discord: Discord) -> None:
-    replied = message(499, content="Was meint ihr?", author=user(1, "bob"))
-    post = shown(engine, discord, message(type=hikari.MessageType.REPLY, referenced_message=replied), locale="de")
-
-    assert post.texts[1] == "> -# Antwort auf **Bob**: Was meint ihr?"
-    assert post.thumbnail["description"] == "Avatar von Alice"
-
-
-async def test_shows_the_replied_to_message_as_a_short_snippet(engine: Engine, discord: Discord) -> None:
-    long_text = "First *line*\nsecond line " + "word " * 40
-    replied = message(499, content=long_text, author=user(1, "bob"))
+async def test_shows_the_replied_to_message_small_and_quoted_above_the_text(engine: Engine, discord: Discord) -> None:
+    replied = message(499, content="What do you think?", author=user(1, "bob"))
 
     post = shown(engine, discord, message(type=hikari.MessageType.REPLY, referenced_message=replied))
 
-    snippet = post.texts[1].removeprefix("> -# Replying to **Bob**: ")
+    assert post.texts[0] == "**Alice**\n> -# Replying to **Bob**: What do you think?\nLook at this"
+    assert post.kinds[0] == hikari.ComponentType.SECTION
+
+
+async def test_speaks_the_guilds_language(engine: Engine, discord: Discord) -> None:
+    replied = message(499, content="Was meint ihr?", author=user(1, "bob"))
+    snapshot = {"message": {"type": 0, "content": "Hallo", "timestamp": WHEN}}
+
+    post = shown(engine, discord, message(type=hikari.MessageType.REPLY, referenced_message=replied), locale="de")
+    forwarded = shown(
+        engine,
+        discord,
+        message(
+            ORIGINAL + 1,
+            content="",
+            message_snapshots=[snapshot],
+            message_reference={"type": 1, "message_id": "1", "channel_id": "2"},
+        ),
+        locale="de",
+    )
+
+    assert post.texts[0] == "**Alice**\n> -# Antwort auf **Bob**: Was meint ihr?\nLook at this"
+    assert post.thumbnail["description"] == "Avatar von Alice"
+    assert forwarded.texts[-1] == TIME.replace("-# ", "-# Weitergeleitet · ")
+
+
+async def test_cuts_the_replied_to_message_to_a_short_snippet(engine: Engine, discord: Discord) -> None:
+    replied = message(499, content="First *line*\nsecond line " + "word " * 40, author=user(1, "bob"))
+
+    post = shown(engine, discord, message(type=hikari.MessageType.REPLY, referenced_message=replied))
+
+    snippet = post.texts[0].splitlines()[1].removeprefix("> -# Replying to **Bob**: ")
     assert snippet.startswith(r"First \*line\* second line word")
     assert snippet.endswith("…")
     assert len(snippet.replace("\\", "")) == 100
@@ -120,10 +131,10 @@ async def test_a_reply_to_a_message_without_text_names_only_its_author(engine: E
 
     post = shown(engine, discord, message(type=hikari.MessageType.REPLY, referenced_message=replied))
 
-    assert post.texts[1] == "> -# Replying to **Bob**"
+    assert post.texts[0] == "**Alice**\n> -# Replying to **Bob**\nLook at this"
 
 
-async def test_shows_up_to_max_images_and_names_other_files(engine: Engine, discord: Discord) -> None:
+async def test_shows_images_videos_and_previews_in_one_gallery(engine: Engine, discord: Discord) -> None:
     files = [
         attachment(1, "cat.png", "image/png", description="A cat"),
         attachment(2, "SPOILER_dog.jpg", "image/jpeg"),
@@ -132,14 +143,97 @@ async def test_shows_up_to_max_images_and_names_other_files(engine: Engine, disc
         attachment(5, "fifth.webp", "image/webp"),
         attachment(6, "report.pdf", "application/pdf"),
     ]
+    gif = preview(url=KLIPY, video=picture("https://static.klipy.com/star.mp4"))
 
-    post = shown(engine, discord, message(attachments=files))
+    post = shown(engine, discord, message(attachments=files, embeds=[gif]))
 
     (gallery,) = post.galleries
-    assert [item["media"]["url"] for item in gallery] == [file["url"] for file in files[:4]]
-    assert [item.get("spoiler", False) for item in gallery] == [False, True, False, False]
+    assert [item["media"]["url"] for item in gallery] == [
+        *(file["url"] for file in files[:4]),
+        "https://static.klipy.com/star.mp4",
+    ]
+    assert [item.get("spoiler", False) for item in gallery] == [False, True, False, False, False]
     assert gallery[0]["description"] == "A cat"
-    assert post.texts[2] == "-# 📎 report.pdf"
+    assert post.texts == ["**Alice**\nLook at this", "-# 📎 report.pdf", TIME]
+
+
+async def test_a_gif_link_shows_only_the_gif(engine: Engine, discord: Discord) -> None:
+    gif = preview(
+        type="gifv",
+        url=KLIPY,
+        title="Dancing Star GIF",
+        thumbnail=picture("https://static.klipy.com/star.png"),
+        video=picture("https://static.klipy.com/star.mp4"),
+    )
+
+    post = shown(engine, discord, message(content=KLIPY, embeds=[gif]))
+
+    assert post.texts == ["**Alice**", TIME]
+    assert post.media == ["https://static.klipy.com/star.mp4"]
+
+
+async def test_an_image_link_shows_only_the_image(engine: Engine, discord: Discord) -> None:
+    link = "https://example.org/star.png"
+    image_link = preview(type="image", url=link, thumbnail=picture(link))
+
+    post = shown(engine, discord, message(content=link, embeds=[image_link]))
+
+    assert post.texts == ["**Alice**", TIME]
+    assert post.media == [link]
+
+
+async def test_shows_a_link_preview_in_short_without_the_link_itself(engine: Engine, discord: Discord) -> None:
+    link = "https://example.org/stars"
+    article = preview(
+        author={"name": "The Paper"},
+        title="Stars [rise]",
+        url=link,
+        description="Line one\nLine two",
+        fields=[{"name": "When", "value": "Today", "inline": False}],
+        thumbnail=picture("https://example.org/thumb.png"),
+    )
+    video = preview(
+        type="video",
+        url="https://www.youtube.com/watch?v=1",
+        title="A video",
+        thumbnail=picture("https://i.ytimg.com/1.jpg"),
+        video=picture("https://www.youtube.com/embed/1", proxied=False),
+    )
+
+    post = shown(engine, discord, message(content=link, embeds=[article, video]))
+
+    assert post.texts == [
+        "**Alice**",
+        f"> **[Stars \\[rise\\]]({link})**\n> -# Line one Line two",
+        "> **[A video](https://www.youtube.com/watch?v=1)**",
+        TIME,
+    ]
+    assert post.media == ["https://example.org/thumb.png", "https://i.ytimg.com/1.jpg"]
+
+
+async def test_keeps_a_link_with_words_around_it(engine: Engine, discord: Discord) -> None:
+    gif = preview(url=KLIPY, video=picture("https://static.klipy.com/star.mp4"))
+
+    post = shown(engine, discord, message(content=f"look {KLIPY}", embeds=[gif]))
+
+    assert post.texts[0] == f"**Alice**\nlook {KLIPY}"
+
+
+async def test_keeps_a_link_nothing_was_made_of(engine: Engine, discord: Discord) -> None:
+    files = [attachment(1, "cat.png", "image/png")]
+
+    post = shown(engine, discord, message(content="https://example.org", attachments=files))
+
+    assert post.texts[0] == "**Alice**\nhttps://example.org"
+
+
+async def test_shows_up_to_max_embeds(engine: Engine, discord: Discord) -> None:
+    embeds = [preview(title=f"Embed {number}") for number in range(6)]
+
+    post = shown(engine, discord, message(embeds=embeds), config=board_config(max_embeds=2))
+
+    assert post.texts[1:3] == ["> **Embed 0**", "> **Embed 1**"]
+    assert len(post.texts) == 4
 
 
 async def test_shows_stickers_discord_can_draw_as_images(engine: Engine, discord: Discord) -> None:
@@ -148,53 +242,7 @@ async def test_shows_stickers_discord_can_draw_as_images(engine: Engine, discord
     post = shown(engine, discord, message(content="", sticker_items=stickers))
 
     assert post.media == ["https://media.discordapp.net/stickers/11.png?size=4096&passthrough=false"]
-
-
-async def test_shows_embeds_as_quoted_text_with_their_pictures(engine: Engine, discord: Discord) -> None:
-    article = embed(
-        author={"name": "The *Paper*"},
-        title="Stars [rise]",
-        url="https://example.org/stars",
-        description="Line one\nLine two",
-        fields=[{"name": "When", "value": "Today", "inline": False}],
-        thumbnail=image("https://example.org/thumb.png"),
-    )
-    photo = embed(image=image("https://example.org/photo.jpg"))
-
-    post = shown(engine, discord, message(content="https://example.org/stars", embeds=[article, photo]))
-
-    assert post.texts[2] == (
-        "> -# The \\*Paper\\*\n"
-        "> **[Stars \\[rise\\]](https://example.org/stars)**\n"
-        "> Line one\n"
-        "> Line two\n"
-        "> **When**\n"
-        "> Today"
-    )
-    assert post.media == ["https://example.org/thumb.png", "https://example.org/photo.jpg"]
-
-
-async def test_shows_up_to_max_embeds(engine: Engine, discord: Discord) -> None:
-    embeds = [embed(title=f"Embed {number}") for number in range(6)]
-
-    post = shown(engine, discord, message(embeds=embeds), config=board_config(max_embeds=2))
-
-    assert [text for text in post.texts if text.startswith("> **Embed")] == ["> **Embed 0**", "> **Embed 1**"]
-
-
-async def test_a_gif_shows_as_the_gif_without_its_link(engine: Engine, discord: Discord) -> None:
-    link = "https://tenor.com/view/stars-123"
-    gif = embed(
-        type="gifv",
-        url=link,
-        thumbnail=image("https://media.tenor.com/stars.png"),
-        video=image("https://media.tenor.com/stars.mp4"),
-    )
-
-    post = shown(engine, discord, message(content=link, embeds=[gif]))
-
-    assert post.texts == [HEADING, FOOTER]
-    assert post.media == ["https://media.tenor.com/stars.mp4"]
+    assert post.texts == ["**Alice**", TIME]
 
 
 async def test_shows_a_forwarded_message(engine: Engine, discord: Discord) -> None:
@@ -217,28 +265,20 @@ async def test_shows_a_forwarded_message(engine: Engine, discord: Discord) -> No
         ),
     )
 
-    assert post.texts == [f"{HEADING} · Forwarded", "Forwarded words", FOOTER]
+    assert post.texts == ["**Alice**\nForwarded words", TIME.replace("-# ", "-# Forwarded · ")]
     assert len(post.media) == 1
 
 
 async def test_cuts_the_text_to_max_content(engine: Engine, discord: Discord) -> None:
     post = shown(engine, discord, message(content="x" * 1500))
 
-    assert post.texts[1] == "x" * 999 + "…"
+    assert post.texts[0] == "**Alice**\n" + "x" * 999 + "…"
 
 
 async def test_escapes_the_authors_name(engine: Engine, discord: Discord) -> None:
     post = shown(engine, discord, message(author=user(400, "a_*b*_")))
 
-    assert post.texts[0].startswith(r"### A\_\*B\*\_")
-
-
-async def test_leaves_the_arrow_out_without_the_icon(engine: Engine, discord: Discord) -> None:
-    engine.icons.markup.side_effect = dict[str, str]().get
-
-    post = shown(engine, discord, message())
-
-    assert post.texts[-1] == f"{STAR} **3** · {LINK}"
+    assert post.texts[0].startswith(r"**A\_\*B\*\_**")
 
 
 async def test_shows_the_count_with_a_custom_plus_emoji_as_reacted(engine: Engine, discord: Discord) -> None:
@@ -250,7 +290,7 @@ async def test_shows_the_count_with_a_custom_plus_emoji_as_reacted(engine: Engin
 
     post = shown(engine, discord, message(), config=config)
 
-    assert post.texts[-1].startswith("<a:party:900> **3**")
+    assert post.count_line == f"<a:party:900> **3** | {LINK}"
 
 
 def test_a_custom_plus_emoji_nobody_used_yet_is_drawn_by_its_id(discord: Discord) -> None:
@@ -274,13 +314,11 @@ async def test_stays_within_discords_limits(engine: Engine, discord: Discord, ma
     discord.react(ORIGINAL, 900, user(1, "bob"))
     replied = message(499, content="*_" * 2000, author=user(1, "b_" * 16))
     embeds = [
-        embed(
-            author={"name": "*" * 256},
+        preview(
             title="_" * 256,
-            url="https://example.org/" + "a" * 200,
-            description="d\n" * 2000,
-            fields=[{"name": "*" * 256, "value": "v" * 1024, "inline": True}] * 25,
-            image=image(f"https://example.org/{number}.png"),
+            url="https://example.org/" + "a" * 60,
+            description="*" * 4000,
+            image=picture(f"https://example.org/{number}.png"),
         )
         for number in range(10)
     ]
@@ -304,10 +342,10 @@ async def test_stays_within_discords_limits(engine: Engine, discord: Discord, ma
 
     assert post.text_length <= TEXT_LIMIT
     assert post.size <= 40
-    assert all(len(gallery) <= 10 for gallery in post.galleries)
-    assert len(post.media) == max_images + 10
-    content = next(text for text in post.texts if text.startswith("y"))
-    assert content.endswith("…")
+    (gallery,) = post.galleries
+    assert len(gallery) == 10
+    assert post.media[:max_images] == [file["url"] for file in files[:max_images]]
+    assert post.texts[0].endswith("…")
 
 
 def test_names_the_settings_posts_cannot_follow_yet() -> None:

@@ -26,7 +26,6 @@ from stars_bot import (
     CHANNEL,
     GUILD,
     ME,
-    OPEN_ICON,
     ORIGINAL,
     Discord,
     Engine,
@@ -204,7 +203,7 @@ async def test_create_sends_the_post_reacts_and_confirms_it(
     ((board, post),) = starred.sent_posts()
     sending = starred.rest.create_message.await_args_list[0]
     assert board == BOARD
-    assert post.texts[-1].startswith(f"{STAR} **3** · ")
+    assert post.count_line.startswith(f"{STAR} **3** | ")
     assert {name: sending.kwargs[name] for name in NO_PINGS} == NO_PINGS
     sent = max(starred.messages)
     starred.rest.add_reaction.assert_awaited_once_with(BOARD, sent, STAR)
@@ -248,10 +247,10 @@ async def test_counts_again_when_the_confirmed_counts_differ(
 
     assert entries.reports == [report(3), report(4)]
     ((_, first),) = starred.sent_posts()
-    assert first.texts[-1].startswith(f"{STAR} **3** · ")
+    assert first.count_line.startswith(f"{STAR} **3** | ")
     ((board, post_id, post),) = starred.edited_posts()
     assert (board, post_id) == (BOARD, 9000)
-    assert post.texts[-1].startswith(f"{STAR} **4** · ")
+    assert post.count_line.startswith(f"{STAR} **4** | ")
 
 
 async def test_confirm_post_is_tried_again_while_the_hub_is_unavailable(
@@ -292,7 +291,7 @@ async def test_update_edits_the_post(engine: Engine, starred: Discord, stars_hub
 
     ((board, post_id, post),) = starred.edited_posts()
     assert (board, post_id) == (BOARD, POST)
-    assert post.texts[-1].startswith(f"{STAR} **3** · ")
+    assert post.count_line.startswith(f"{STAR} **3** | ")
     edit = starred.rest.edit_message.await_args_list[0]
     assert {name: edit.kwargs[name] for name in NO_PINGS} == NO_PINGS
     starred.rest.create_message.assert_not_awaited()
@@ -399,20 +398,21 @@ async def test_posts_to_one_board_channel_are_sent_one_at_a_time(
 ) -> None:
     entries, _, _ = stars_hub
     second = StarsChanged(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL + 1)
-    starred.add(message(ORIGINAL + 1))
     starred.react(ORIGINAL + 1, STAR, *people(3))
     entries.answers.extend(ReportStarsResponse(action=ACTION_CREATE, claim_token=token) for token in (77, 78))
+    # Text long enough to stand beside the avatar, whose alt text is the last text a post asks for.
+    for message_id in (ORIGINAL, ORIGINAL + 1):
+        starred.add(message(message_id, content="A message long enough to stand beside the avatar of its author"))
     first_sent, second_built, reacting = asyncio.Event(), asyncio.Event(), asyncio.Event()
     send = starred.rest.create_message.side_effect
     order: list[str] = []
-    built: list[str] = []
+    asked: list[str] = []
 
-    # The footer asks for the icon last thing before the post is sent.
-    def icon(stem: str) -> str:
-        built.append(stem)
-        if built.count("open") == 2:
+    def text(locale: str, key: str, **args: str | int) -> str:
+        asked.append(key)
+        if asked.count("starboard-post.avatar") == 2:
             second_built.set()
-        return OPEN_ICON if stem == "open" else ""
+        return engine.catalog.text(locale, key, **args)
 
     async def create_message(channel_id: int, **kwargs: Any) -> hikari.Message:
         order.append("send")
@@ -423,7 +423,7 @@ async def test_posts_to_one_board_channel_are_sent_one_at_a_time(
         await reacting.wait()
         order.append("reacted")
 
-    engine.icons.markup.side_effect = icon
+    engine.texts.text.side_effect = text
     starred.rest.create_message.side_effect = create_message
     starred.rest.add_reaction.side_effect = add_reaction
     async with asyncio.timeout(2):

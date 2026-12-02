@@ -4,12 +4,12 @@ The starboard bot of Libre Bots. It is built with hikari, lightbulb and risa on 
 [kit](https://github.com/libre-bots/kit), and keeps its data in the [hub](https://github.com/libre-bots/hub).
 
 The bot puts a message on the server's board once enough people react to it with one of the board's emojis. Its post
-copies the message: the author with their avatar, the text, the message it replies to, its images and embeds, and the
-count beside a link to the original; mentions in it never ping anyone. Reactions on the post count as well, each
-person once per emoji; bots never count, and the author only when own reactions count. The post follows the count,
-and leaves the board when the count falls to the number set for that. Each message's reactions are read about a
-second after the first new one, so a burst of reactions costs one count; the bot then reports the counts to the hub,
-which decides whether to post, update, move or delete the post.
+starts with a line of the emoji, the count and a link to the original, followed by a copy of the message: the author,
+the message it replies to, the text, link previews in short, its images, GIFs and videos, and the time. Mentions in it
+never ping anyone. Reactions on the post count as well, each person once per emoji; bots never count, and the author
+only when own reactions count. The post follows the count, and leaves the board when the count falls to the number set
+for that. Each message's reactions are read about a second after the first new one, so a burst of reactions costs one
+count; the bot then reports the counts to the hub, which decides whether to post, update, move or delete the post.
 
 Members who may manage a server change the starboard with `/settings`:
 
