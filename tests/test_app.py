@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import hikari
 import lightbulb
+from fluent.syntax import ast, parse
 from librebots.kit import Config
 
+import starboard
 from starboard.app import EXTENSIONS, build_bot
 
 
@@ -84,3 +88,18 @@ def test_the_texts_load_in_english_and_german(config: Config) -> None:
     assert catalog.text("de", "bot-description")
     for category in ("settings", "emojis", "tiers", "entries", "message-flags", "post-deletions"):
         assert catalog.text("de", f"privacy-category-starboard-{category}", count=2)
+
+
+def test_the_english_and_german_texts_have_the_same_keys() -> None:
+    locales = Path(starboard.__file__).parent / "locales"
+    keys = {
+        language: {
+            key
+            for entry in parse((locales / language / "starboard.ftl").read_text(encoding="utf-8")).body
+            if isinstance(entry, ast.Message)
+            for key in (entry.id.name, *(f"{entry.id.name}.{attribute.id.name}" for attribute in entry.attributes))
+        }
+        for language in ("en-US", "de")
+    }
+
+    assert keys["de"] == keys["en-US"]
