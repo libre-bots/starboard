@@ -11,11 +11,12 @@ from settings_bot import (
     BOARD_HEADER,
     BOARD_ICON,
     BOARD_PERMISSIONS,
+    BUTTON_ICONS,
     CHANNEL,
     ERROR_ICON,
     GUILD,
-    OFF_ICON,
-    ON_ICON,
+    OFF_SWITCH,
+    ON_SWITCH,
     STARBOARD,
     WARNING_ICON,
     FakeHub,
@@ -30,10 +31,9 @@ CHOSEN_CHANNEL = hikari.CommandInteractionOption(
 ON = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=True, options=None)
 OFF = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=False, options=None)
 ALL_FIVE = "View Channel, Send Messages, Read Message History, Add Reactions, Attach Files"
-BOARD_CHANNEL = "**Channel**\n<#200>"
-NO_BOARD_CHANNEL = "**Channel**\nNo channel yet\n-# Choose one in the menu below."
-SWITCHED_ON = f"**Status**\n{ON_ICON} On"
-SWITCHED_OFF = f"**Status**\n{OFF_ICON} Off"
+BOARD_CHANNEL = "## Channel\n<#200>"
+NO_BOARD_CHANNEL = "## Channel\nNo channel yet\n-# Choose one in the menu below."
+STATUS = "## Status"
 PERMISSIONS_HINT = "-# Give them to me in the channel's settings, or choose another channel."
 
 
@@ -55,7 +55,8 @@ async def test_board_shows_its_page_without_options(bot: SettingsBot, hub: FakeH
     screen = await bot.command("board")
 
     assert screen.accent == STARBOARD.accent_color
-    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, SWITCHED_ON]
+    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, STATUS]
+    assert screen.switch("Status") == ON_SWITCH
     assert configs.updates == []
 
 
@@ -63,10 +64,11 @@ async def test_board_page_speaks_the_callers_language(bot: SettingsBot) -> None:
     screen = await bot.command("board", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        f"## {BOARD_ICON} Board\n-# Wohin die Nachrichten mit Sternen kommen und ob das Board an ist.",
-        "**Kanal**\nNoch kein Kanal\n-# Wähle einen im Menü darunter.",
-        f"**Status**\n{OFF_ICON} Aus",
+        f"# {BOARD_ICON} Board\n-# Wohin die Nachrichten mit Sternen kommen und ob das Board an ist.",
+        "## Kanal\nNoch kein Kanal\n-# Wähle einen im Menü darunter.",
+        "## Status",
     ]
+    assert screen.switch("Status") == ("Aus", BUTTON_ICONS["toggle_off"])
 
 
 async def test_board_sets_the_channel(bot: SettingsBot, hub: FakeHub) -> None:
@@ -79,7 +81,8 @@ async def test_board_sets_the_channel(bot: SettingsBot, hub: FakeHub) -> None:
             settings=Settings(guild_id=GUILD, channel_id=CHANNEL), update_mask=FieldMask(paths=["channel_id"])
         )
     ]
-    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, SWITCHED_OFF]
+    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, STATUS]
+    assert screen.switch("Status") == OFF_SWITCH
 
 
 @pytest.mark.parametrize(
@@ -110,7 +113,8 @@ async def test_board_switches_on(
     screen = await bot.command("board", *options)
 
     assert configs.updates == [UpdateSettingsRequest(settings=written, update_mask=FieldMask(paths=paths))]
-    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, SWITCHED_ON]
+    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, STATUS]
+    assert screen.switch("Status") == ON_SWITCH
 
 
 async def test_board_cannot_switch_on_without_a_channel(bot: SettingsBot, hub: FakeHub) -> None:
@@ -160,8 +164,9 @@ async def test_board_page_warns_about_lost_permissions(bot: SettingsBot, hub: Fa
         BOARD_HEADER,
         BOARD_CHANNEL,
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> Send Messages",
-        SWITCHED_ON,
+        STATUS,
     ]
+    assert screen.switch("Status") == ON_SWITCH
 
 
 async def test_board_switches_off_without_checks(bot: SettingsBot, hub: FakeHub) -> None:
@@ -180,8 +185,9 @@ async def test_board_switches_off_without_checks(bot: SettingsBot, hub: FakeHub)
         BOARD_HEADER,
         BOARD_CHANNEL,
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
-        SWITCHED_OFF,
+        STATUS,
     ]
+    assert screen.switch("Status") == OFF_SWITCH
 
 
 async def test_board_page_warns_when_the_board_channel_is_gone(bot: SettingsBot, hub: FakeHub) -> None:
@@ -195,8 +201,9 @@ async def test_board_page_warns_when_the_board_channel_is_gone(bot: SettingsBot,
         BOARD_HEADER,
         BOARD_CHANNEL,
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
-        SWITCHED_ON,
+        STATUS,
     ]
+    assert screen.switch("Status") == ON_SWITCH
 
 
 async def test_board_switches_off_when_the_board_channel_is_gone(bot: SettingsBot, hub: FakeHub) -> None:
@@ -215,8 +222,9 @@ async def test_board_switches_off_when_the_board_channel_is_gone(bot: SettingsBo
         BOARD_HEADER,
         BOARD_CHANNEL,
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
-        SWITCHED_OFF,
+        STATUS,
     ]
+    assert screen.switch("Status") == OFF_SWITCH
 
 
 async def test_board_refuses_switching_on_when_the_board_channel_is_gone(bot: SettingsBot, hub: FakeHub) -> None:
@@ -243,7 +251,8 @@ async def test_a_write_reports_an_unknown_guild_and_tries_again(bot: SettingsBot
 
     bot.reporter.joined.assert_awaited_once_with(GUILD, preferred_locale="de", member_count=12)
     assert len(configs.updates) == 2
-    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, SWITCHED_OFF]
+    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, STATUS]
+    assert screen.switch("Status") == OFF_SWITCH
 
 
 async def test_the_page_reports_an_unknown_guild_and_tries_again(bot: SettingsBot, hub: FakeHub) -> None:
@@ -253,7 +262,8 @@ async def test_the_page_reports_an_unknown_guild_and_tries_again(bot: SettingsBo
     screen = await bot.command("board")
 
     bot.reporter.joined.assert_awaited_once_with(GUILD, preferred_locale="de", member_count=12)
-    assert screen.texts == [BOARD_HEADER, NO_BOARD_CHANNEL, SWITCHED_OFF]
+    assert screen.texts == [BOARD_HEADER, NO_BOARD_CHANNEL, STATUS]
+    assert screen.switch("Status") == OFF_SWITCH
 
 
 @pytest.mark.parametrize(
@@ -317,7 +327,8 @@ async def test_board_follows_the_overwrites_of_its_roles(bot: SettingsBot, hub: 
 
     screen = await bot.command("board", CHOSEN_CHANNEL)
 
-    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, SWITCHED_OFF]
+    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, STATUS]
+    assert screen.switch("Status") == OFF_SWITCH
     assert len(configs.updates) == 1
 
 
@@ -329,5 +340,6 @@ async def test_board_ignores_overwrites_as_administrator(bot: SettingsBot, hub: 
 
     screen = await bot.command("board", CHOSEN_CHANNEL)
 
-    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, SWITCHED_OFF]
+    assert screen.texts == [BOARD_HEADER, BOARD_CHANNEL, STATUS]
+    assert screen.switch("Status") == OFF_SWITCH
     assert len(configs.updates) == 1

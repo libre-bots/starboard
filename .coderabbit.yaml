@@ -75,15 +75,17 @@ reviews:
         hard-coded strings, and every key exists in every language. Replies are Components V2 containers built with risa
         that look like kit's: an accent bar in the bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two
         sentences, at most one row of buttons at the bottom. The settings panel in ext/settings/pages.py, which
-        /settings overview, board, counting and emojis answer with, is built richer on purpose: a ## header with the
+        /settings overview, board, counting and emojis answer with, is built richer on purpose: a # header with the
         area's icon and a -# subtitle, the bot's avatar as a thumbnail on the overview, dividers around the settings,
-        each setting as a bold label over its value in a section with its button beside it, the toggle_on and toggle_off
-        icons for on and off, and one row to go back at the bottom. Red replies of /settings put the error icon before
-        the ### title and end with a -# line that says what to do. The icons are the bot's own application emojis, found
-        by file stem through kit's ApplicationEmojis taken from dependency injection: markup in text, the emoji itself
-        on buttons. Flag storing them in risa's durable state, and any text or button that reads badly when an emoji is
-        missing (markup "", emoji None). Only Discord ids are stored or sent to the hub; flag logging or storing message
-        contents, user names or tokens.
+        each setting as a ## heading over its value as plain text, in a section with its button beside it, and one row
+        to go back at the bottom. An on/off setting is a ## heading with one grey button beside it that is both the
+        state and the switch: toggle_on and On, or toggle_off and Off, the same style in both states, flipping the
+        setting on click; the overview shows the board's state in its text line with the same icons. Red replies of
+        /settings put the error icon before the ### title and end with a -# line that says what to do. The icons are the
+        bot's own application emojis, found by file stem through kit's ApplicationEmojis taken from dependency
+        injection: markup in text, the emoji itself on buttons. Flag storing them in risa's durable state, and any text
+        or button that reads badly when an emoji is missing (markup "", emoji None). Only Discord ids are stored or sent
+        to the hub; flag logging or storing message contents, user names or tokens.
     - path: "tests/**"
       instructions: >-
         Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's

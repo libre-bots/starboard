@@ -56,6 +56,8 @@ ICON_IDS = {
 ICON_NAMES = {emoji_id: f"{stem}_1a2b3c4d" for stem, emoji_id in ICON_IDS.items()}
 ICONS = {stem: f"<:{ICON_NAMES[emoji_id]}:{emoji_id}>" for stem, emoji_id in ICON_IDS.items()}
 BUTTON_ICONS = {stem: {"id": str(emoji_id)} for stem, emoji_id in ICON_IDS.items()}
+ON_SWITCH = ("On", BUTTON_ICONS["toggle_on"])
+OFF_SWITCH = ("Off", BUTTON_ICONS["toggle_off"])
 BOARD_ICON = ICONS["board"]
 COUNTING_ICON = ICONS["counting"]
 EMOJIS_ICON = ICONS["emojis"]
@@ -65,13 +67,13 @@ OFF_ICON = ICONS["toggle_off"]
 ERROR_ICON = ICONS["error"]
 WARNING_ICON = ICONS["warning"]
 SUCCESS_ICON = ICONS["success"]
-OVERVIEW_HEADER = "## Starboard settings\n-# How the starboard works on this server. Open an area to change it."
-BOARD_HEADER = f"## {BOARD_ICON} Board\n-# Where starred messages are posted, and whether the board is on."
+OVERVIEW_HEADER = "# Starboard settings\n-# How the starboard works on this server. Open an area to change it."
+BOARD_HEADER = f"# {BOARD_ICON} Board\n-# Where starred messages are posted, and whether the board is on."
 COUNTING_HEADER = (
-    f"## {COUNTING_ICON} Counting\n-# How many reactions bring a message to the board, and which ones count."
+    f"# {COUNTING_ICON} Counting\n-# How many reactions bring a message to the board, and which ones count."
 )
-EMOJIS_HEADER = f"## {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message."
-LANGUAGE_HEADER = f"## {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see."
+EMOJIS_HEADER = f"# {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message."
+LANGUAGE_HEADER = f"# {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see."
 BOARD_PERMISSIONS = (
     hikari.Permissions.VIEW_CHANNEL
     | hikari.Permissions.SEND_MESSAGES
@@ -85,7 +87,7 @@ type FakeHub = tuple[FakeConfigService, FakeGuildService, Hub]
 
 class Screen:
     """What a message shows. A section's accessory is kept under the first line of its text without the markdown,
-    such as `Status` for a section that starts with `**Status**`."""
+    such as `Status` for a section that starts with `## Status`."""
 
     def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
         (container,) = components
@@ -112,6 +114,11 @@ class Screen:
                         self.buttons[item["label"]] = item
                     else:
                         self.selects[item["placeholder"]] = item
+
+    def switch(self, heading: str) -> tuple[str, dict[str, str] | None]:
+        """The label and the emoji of the button beside the section headed `heading`."""
+        button = self.sections[heading]
+        return button["label"], button.get("emoji")
 
     @property
     def size(self) -> int:

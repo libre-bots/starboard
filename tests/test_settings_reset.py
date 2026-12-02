@@ -8,7 +8,7 @@ from settings_bot import (
     CHANNEL,
     ERROR_ICON,
     GUILD,
-    OFF_ICON,
+    OFF_SWITCH,
     SUCCESS_ICON,
     WARNING_ICON,
     FakeHub,
@@ -66,9 +66,10 @@ async def test_board_starts_over_after_a_reset(bot: SettingsBot, hub: FakeHub) -
 
     assert screen.texts == [
         BOARD_HEADER,
-        "**Channel**\nNo channel yet\n-# Choose one in the menu below.",
-        f"**Status**\n{OFF_ICON} Off",
+        "## Channel\nNo channel yet\n-# Choose one in the menu below.",
+        "## Status",
     ]
+    assert screen.switch("Status") == OFF_SWITCH
 
 
 async def test_reset_keeps_the_board_when_the_name_does_not_match(bot: SettingsBot, hub: FakeHub) -> None:

@@ -115,8 +115,11 @@ def overview_page(
     none = catalog.text(locale, "starboard-emojis.none")
     plus, minus = typed_emojis(config, EMOJI_KIND_UP) or none, typed_emojis(config, EMOJI_KIND_DOWN) or none
     flag, name = catalog.text(language, "starboard-language.flag"), catalog.text(language, "kit-language-name")
+    state = with_icon(icons.markup("toggle_off"), catalog.text(locale, "starboard-state.off"))
+    if settings.enabled:
+        state = with_icon(icons.markup("toggle_on"), catalog.text(locale, "starboard-state.on"))
     summaries = {
-        Page.BOARD: f"{channel} · {_on_or_off(settings.enabled, catalog, icons, locale)}",
+        Page.BOARD: f"{channel} · {state}",
         Page.COUNTING: catalog.text(
             locale, "starboard-overview.counting", required=settings.required, remove_at=remove_at
         ),
@@ -128,7 +131,7 @@ def overview_page(
         catalog.text(locale, "starboard-overview.title"),
         catalog.text(locale, "starboard-overview.subtitle"),
     )
-    header = ui.TextDisplay(f"## {title}\n-# {subtitle}")
+    header = ui.TextDisplay(f"# {title}\n-# {subtitle}")
     children: list[ui.ContainerChild] = [
         header if avatar is None else ui.Section(header, accessory=ui.Thumbnail(avatar)),
         ui.Separator(),
@@ -165,12 +168,7 @@ def board_page(
         *([_missing_permissions_warning(settings.channel_id, missing, catalog, icons, locale)] if missing else []),
         ui.Row(channels),
         ui.Separator(divider=False),
-        ui.Section(
-            _labelled_value(
-                catalog.text(locale, "starboard-board.status"), _on_or_off(settings.enabled, catalog, icons, locale)
-            ),
-            accessory=switch,
-        ),
+        ui.Section(ui.TextDisplay(f"## {catalog.text(locale, 'starboard-board.status')}"), accessory=switch),
         ui.Separator(),
         ui.Row(back),
         accent_color=accent,
@@ -192,8 +190,6 @@ def counting_page(
     remove_at = str(settings.remove_at)
     if not settings.HasField("remove_at"):
         remove_at = f"{settings.required - 1}\n-# {catalog.text(locale, 'starboard-counting.remove-at-default')}"
-    own = _on_or_off(settings.self_stars, catalog, icons, locale)
-    bots = _on_or_off(not settings.filter_bots, catalog, icons, locale)
     return ui.Container(
         _area_header(Page.COUNTING, catalog, icons, locale),
         ui.Separator(),
@@ -204,10 +200,10 @@ def counting_page(
         ),
         ui.Separator(divider=False),
         ui.Section(
-            _labelled_value(catalog.text(locale, "starboard-counting.own-reactions"), own), accessory=own_reactions
+            ui.TextDisplay(f"## {catalog.text(locale, 'starboard-counting.own-reactions')}"), accessory=own_reactions
         ),
         ui.Section(
-            _labelled_value(catalog.text(locale, "starboard-counting.bot-messages"), bots), accessory=bot_messages
+            ui.TextDisplay(f"## {catalog.text(locale, 'starboard-counting.bot-messages')}"), accessory=bot_messages
         ),
         ui.Separator(),
         ui.Row(back),
@@ -285,17 +281,11 @@ def with_icon(icon: str, text: str) -> str:
 def _area_header(page: Page, catalog: Catalog, icons: ApplicationEmojis, locale: hikari.Locale | str) -> ui.TextDisplay:
     key = _AREAS[page]
     title = with_icon(icons.markup(page.value), catalog.text(locale, f"{key}.title"))
-    return ui.TextDisplay(f"## {title}\n-# {catalog.text(locale, f'{key}.subtitle')}")
+    return ui.TextDisplay(f"# {title}\n-# {catalog.text(locale, f'{key}.subtitle')}")
 
 
 def _labelled_value(label: str, value: str) -> ui.TextDisplay:
-    return ui.TextDisplay(f"**{label}**\n{value}")
-
-
-def _on_or_off(on: bool, catalog: Catalog, icons: ApplicationEmojis, locale: hikari.Locale | str) -> str:
-    if on:
-        return with_icon(icons.markup("toggle_on"), catalog.text(locale, "starboard-state.on"))
-    return with_icon(icons.markup("toggle_off"), catalog.text(locale, "starboard-state.off"))
+    return ui.TextDisplay(f"## {label}\n{value}")
 
 
 def _missing_permissions_warning(

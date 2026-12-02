@@ -5,12 +5,13 @@ import pytest
 from google.protobuf.field_mask_pb2 import FieldMask
 from librebots.starboard.v1.starboard_pb2 import Config, Settings, UpdateSettingsRequest
 from settings_bot import (
+    BUTTON_ICONS,
     COUNTING_HEADER,
     COUNTING_ICON,
     ERROR_ICON,
     GUILD,
-    OFF_ICON,
-    ON_ICON,
+    OFF_SWITCH,
+    ON_SWITCH,
     STARBOARD,
     FakeHub,
     SettingsBot,
@@ -19,10 +20,10 @@ from settings_bot import (
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
 DEFAULT_PAGE = [
     COUNTING_HEADER,
-    "**Reactions needed**\n3",
-    f"**Post removed at**\n2\n{REMOVE_AT_DEFAULT}",
-    f"**Count own reactions**\n{OFF_ICON} Off",
-    f"**Allow bot messages**\n{ON_ICON} On",
+    "## Reactions needed\n3",
+    f"## Post removed at\n2\n{REMOVE_AT_DEFAULT}",
+    "## Count own reactions",
+    "## Allow bot messages",
 ]
 
 
@@ -38,6 +39,8 @@ async def test_counting_shows_its_page_without_options(bot: SettingsBot, hub: Fa
 
     assert screen.accent == STARBOARD.accent_color
     assert screen.texts == DEFAULT_PAGE
+    assert screen.switch("Count own reactions") == OFF_SWITCH
+    assert screen.switch("Allow bot messages") == ON_SWITCH
     assert configs.updates == []
 
 
@@ -50,12 +53,14 @@ async def test_counting_page_speaks_the_callers_language(bot: SettingsBot, hub: 
     screen = await bot.command("counting", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        f"## {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
-        "**Nötige Reaktionen**\n4",
-        "**Post entfernt bei**\n1",
-        f"**Eigene Reaktionen zählen**\n{ON_ICON} An",
-        f"**Bot-Nachrichten zulassen**\n{OFF_ICON} Aus",
+        f"# {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
+        "## Nötige Reaktionen\n4",
+        "## Post entfernt bei\n1",
+        "## Eigene Reaktionen zählen",
+        "## Bot-Nachrichten zulassen",
     ]
+    assert screen.switch("Eigene Reaktionen zählen") == ("An", BUTTON_ICONS["toggle_on"])
+    assert screen.switch("Bot-Nachrichten zulassen") == ("Aus", BUTTON_ICONS["toggle_off"])
 
 
 @pytest.mark.parametrize(("required", "removed"), [(5, 4), (1, 0)])
@@ -70,8 +75,8 @@ async def test_counting_sets_the_reactions_needed(bot: SettingsBot, hub: FakeHub
         )
     ]
     assert screen.texts[1:3] == [
-        f"**Reactions needed**\n{required}",
-        f"**Post removed at**\n{removed}\n{REMOVE_AT_DEFAULT}",
+        f"## Reactions needed\n{required}",
+        f"## Post removed at\n{removed}\n{REMOVE_AT_DEFAULT}",
     ]
 
 
@@ -82,19 +87,19 @@ async def test_counting_sets_the_reactions_needed(bot: SettingsBot, hub: FakeHub
             [option("remove-at", 1)],
             Settings(guild_id=GUILD, remove_at=1),
             ["remove_at"],
-            ["**Reactions needed**\n3", "**Post removed at**\n1"],
+            ["## Reactions needed\n3", "## Post removed at\n1"],
         ),
         (
             [option("remove-at", 0)],
             Settings(guild_id=GUILD, remove_at=0),
             ["remove_at"],
-            ["**Reactions needed**\n3", "**Post removed at**\n0"],
+            ["## Reactions needed\n3", "## Post removed at\n0"],
         ),
         (
             [option("required", 8), option("remove-at", 6)],
             Settings(guild_id=GUILD, required=8, remove_at=6),
             ["required", "remove_at"],
-            ["**Reactions needed**\n8", "**Post removed at**\n6"],
+            ["## Reactions needed\n8", "## Post removed at\n6"],
         ),
     ],
     ids=["below-stored", "zero", "with-required"],
@@ -169,11 +174,9 @@ async def test_counting_refusal_speaks_the_callers_language(bot: SettingsBot, hu
     ]
 
 
-@pytest.mark.parametrize(
-    ("value", "filtered", "shown"), [(True, False, f"{ON_ICON} On"), (False, True, f"{OFF_ICON} Off")]
-)
+@pytest.mark.parametrize(("value", "filtered", "shown"), [(True, False, ON_SWITCH), (False, True, OFF_SWITCH)])
 async def test_counting_maps_bot_messages_to_the_opposite_filter(
-    bot: SettingsBot, hub: FakeHub, value: bool, filtered: bool, shown: str
+    bot: SettingsBot, hub: FakeHub, value: bool, filtered: bool, shown: tuple[str, dict[str, str]]
 ) -> None:
     configs, _, _ = hub
     configs.configs[GUILD] = Config(settings=Settings(guild_id=GUILD, required=3, filter_bots=not filtered))
@@ -185,7 +188,7 @@ async def test_counting_maps_bot_messages_to_the_opposite_filter(
             settings=Settings(guild_id=GUILD, filter_bots=filtered), update_mask=FieldMask(paths=["filter_bots"])
         )
     ]
-    assert screen.texts[4] == f"**Allow bot messages**\n{shown}"
+    assert screen.switch("Allow bot messages") == shown
 
 
 async def test_counting_sets_own_reactions(bot: SettingsBot, hub: FakeHub) -> None:
@@ -198,7 +201,8 @@ async def test_counting_sets_own_reactions(bot: SettingsBot, hub: FakeHub) -> No
             settings=Settings(guild_id=GUILD, self_stars=True), update_mask=FieldMask(paths=["self_stars"])
         )
     ]
-    assert screen.texts == [*DEFAULT_PAGE[:3], f"**Count own reactions**\n{ON_ICON} On", DEFAULT_PAGE[4]]
+    assert screen.texts == DEFAULT_PAGE
+    assert screen.switch("Count own reactions") == ON_SWITCH
 
 
 async def test_counting_keeps_a_stored_remove_at_when_other_options_change(bot: SettingsBot, hub: FakeHub) -> None:
@@ -213,8 +217,5 @@ async def test_counting_keeps_a_stored_remove_at_when_other_options_change(bot: 
             update_mask=FieldMask(paths=["required", "self_stars"]),
         )
     ]
-    assert screen.texts[1:4] == [
-        "**Reactions needed**\n6",
-        "**Post removed at**\n2",
-        f"**Count own reactions**\n{ON_ICON} On",
-    ]
+    assert screen.texts[1:3] == ["## Reactions needed\n6", "## Post removed at\n2"]
+    assert screen.switch("Count own reactions") == ON_SWITCH

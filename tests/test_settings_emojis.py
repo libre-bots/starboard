@@ -40,8 +40,8 @@ def stored(configs: FakeConfigService, *emojis: BoardEmoji) -> None:
 def page(plus: str, minus: str, count: int) -> list[str]:
     return [
         EMOJIS_HEADER,
-        f"**Plus**\n-# Count for a message\n{plus}",
-        f"**Minus**\n-# Count against a message\n{minus}",
+        f"## Plus\n-# Count for a message\n{plus}",
+        f"## Minus\n-# Count against a message\n{minus}",
         f"-# {count} of 10 emojis, plus and minus together",
     ]
 
@@ -61,9 +61,9 @@ async def test_emojis_page_speaks_the_callers_language(bot: SettingsBot) -> None
     screen = await bot.command("emojis", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        f"## {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
-        "**Plus**\n-# Zählen für eine Nachricht\n# ⭐",
-        "**Minus**\n-# Zählen gegen eine Nachricht\n*keine*",
+        f"# {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
+        "## Plus\n-# Zählen für eine Nachricht\n# ⭐",
+        "## Minus\n-# Zählen gegen eine Nachricht\n*keine*",
         "-# 1 von 10 Emojis, plus und minus zusammen",
     ]
 
@@ -156,7 +156,7 @@ async def test_emojis_accept_a_custom_emoji_of_this_server(bot: SettingsBot, hub
 
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, PARTY)
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up(PARTY)])]
-    assert screen.texts[1] == "**Plus**\n-# Count for a message\n# ⭐ <:e:400>"
+    assert screen.texts[1] == "## Plus\n-# Count for a message\n# ⭐ <:e:400>"
 
 
 async def test_emojis_refuse_a_custom_emoji_of_another_server(bot: SettingsBot, hub: FakeHub) -> None:

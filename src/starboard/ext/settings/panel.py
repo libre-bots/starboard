@@ -111,7 +111,7 @@ class Panel(risa.View):
                     channel_types=[hikari.ChannelType.GUILD_TEXT, hikari.ChannelType.GUILD_NEWS],
                     placeholder=catalog.text(locale, "starboard-panel.channel"),
                 )
-                switch = _switch_button(self.switch_board, settings.enabled, catalog, locale)
+                switch = _switch_button(self.switch_board, settings.enabled, catalog, icons, locale)
                 return board_page(config, self.missing, catalog, icons, locale, accent, channels, switch, back)
             case Page.COUNTING:
                 numbers = ui.Button(
@@ -119,8 +119,8 @@ class Panel(risa.View):
                     label=catalog.text(locale, "starboard-panel.numbers"),
                     emoji=icons.emoji("edit"),
                 )
-                own = _switch_button(self.count_own_reactions, settings.self_stars, catalog, locale)
-                bots = _switch_button(self.allow_bot_messages, not settings.filter_bots, catalog, locale)
+                own = _switch_button(self.count_own_reactions, settings.self_stars, catalog, icons, locale)
+                bots = _switch_button(self.allow_bot_messages, not settings.filter_bots, catalog, icons, locale)
                 return counting_page(config, catalog, icons, locale, accent, numbers, own, bots, back)
             case Page.EMOJIS:
                 change = ui.Button(
@@ -287,11 +287,16 @@ class Panel(risa.View):
 
 
 def _switch_button(
-    switch: Callable[[bool], Awaitable[None]], on: bool, catalog: Catalog, locale: hikari.Locale | str
+    switch: Callable[[bool], Awaitable[None]],
+    on: bool,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
 ) -> ui.Button:
-    # The button carries the value it writes, so a click on an outdated panel still does what its label says.
+    # The button carries the value it writes, so a click on an outdated panel still flips the state it showed.
     return ui.Button(
         risa.bind(switch, not on),
-        label=catalog.text(locale, "starboard-panel.switch-off" if on else "starboard-panel.switch-on"),
-        style=hikari.ButtonStyle.SECONDARY if on else hikari.ButtonStyle.SUCCESS,
+        label=catalog.text(locale, "starboard-state.on" if on else "starboard-state.off"),
+        emoji=icons.emoji("toggle_on" if on else "toggle_off"),
+        style=hikari.ButtonStyle.SECONDARY,
     )
