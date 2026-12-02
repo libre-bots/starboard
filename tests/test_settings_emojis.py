@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import hikari
 import pytest
 from hub_fakes import FakeConfigService
@@ -70,6 +72,15 @@ async def test_emojis_set_minus_and_keep_plus(bot: SettingsBot, hub: FakeHub) ->
 
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up("👍"), down("👎"), down("😐")])]
     assert screen.texts == ["### Emojis", "Plus: ⭐ 👍", "Minus: 👎 😐", "4 of 10 emojis"]
+
+
+async def test_emojis_changed_at_once_keep_both_changes(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, up("⭐"), down("👎"))
+
+    await asyncio.gather(bot.command("emojis", option("plus", "👍")), bot.command("emojis", option("minus", "😐")))
+
+    assert list(configs.configs[GUILD].emojis) == [up("👍"), down("😐")]
 
 
 async def test_emojis_empty_minus_with_a_dash(bot: SettingsBot, hub: FakeHub) -> None:
