@@ -4,14 +4,15 @@ import hikari
 import pytest
 from google.protobuf.field_mask_pb2 import FieldMask
 from librebots.starboard.v1.starboard_pb2 import Config, Settings, UpdateSettingsRequest
-from settings_bot import GUILD, STARBOARD, FakeHub, SettingsBot
+from settings_bot import COUNTING_HEADER, GUILD, STARBOARD, FakeHub, SettingsBot
 
+REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
 DEFAULT_PAGE = [
-    "### Counting",
-    "Reactions needed: 3",
-    "Post removed at: 2 (one below the reactions needed)",
-    "Own reactions count: no",
-    "Bot messages on the board: yes",
+    COUNTING_HEADER,
+    "**Reactions needed**\n3",
+    f"**Post removed at**\n2\n{REMOVE_AT_DEFAULT}",
+    "**Count own reactions**\n🔴 Off",
+    "**Allow bot messages**\n🟢 On",
 ]
 
 
@@ -39,11 +40,11 @@ async def test_counting_page_speaks_the_callers_language(bot: SettingsBot, hub: 
     screen = await bot.command("counting", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        "### Zählen",
-        "Nötige Reaktionen: 4",
-        "Post entfernt bei: 1",
-        "Eigene Reaktionen zählen: ja",
-        "Bot-Nachrichten auf dem Board: nein",
+        "## 🔢 Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
+        "**Nötige Reaktionen**\n4",
+        "**Post entfernt bei**\n1",
+        "**Eigene Reaktionen zählen**\n🟢 An",
+        "**Bot-Nachrichten zulassen**\n🔴 Aus",
     ]
 
 
@@ -59,8 +60,8 @@ async def test_counting_sets_the_reactions_needed(bot: SettingsBot, hub: FakeHub
         )
     ]
     assert screen.texts[1:3] == [
-        f"Reactions needed: {required}",
-        f"Post removed at: {removed} (one below the reactions needed)",
+        f"**Reactions needed**\n{required}",
+        f"**Post removed at**\n{removed}\n{REMOVE_AT_DEFAULT}",
     ]
 
 
@@ -71,19 +72,19 @@ async def test_counting_sets_the_reactions_needed(bot: SettingsBot, hub: FakeHub
             [option("remove-at", 1)],
             Settings(guild_id=GUILD, remove_at=1),
             ["remove_at"],
-            ["Reactions needed: 3", "Post removed at: 1"],
+            ["**Reactions needed**\n3", "**Post removed at**\n1"],
         ),
         (
             [option("remove-at", 0)],
             Settings(guild_id=GUILD, remove_at=0),
             ["remove_at"],
-            ["Reactions needed: 3", "Post removed at: 0"],
+            ["**Reactions needed**\n3", "**Post removed at**\n0"],
         ),
         (
             [option("required", 8), option("remove-at", 6)],
             Settings(guild_id=GUILD, required=8, remove_at=6),
             ["required", "remove_at"],
-            ["Reactions needed: 8", "Post removed at: 6"],
+            ["**Reactions needed**\n8", "**Post removed at**\n6"],
         ),
     ],
     ids=["below-stored", "zero", "with-required"],
@@ -115,9 +116,9 @@ async def test_counting_refuses_a_required_count_at_or_below_remove_at(
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Numbers don't fit",
-        f"'Post removed at' is 2, but it must be below the reactions needed ({required}). "
-        "Lower remove-at or raise the reactions needed.",
+        "### ❌ Numbers don't fit",
+        f"'Post removed at' is 2, but it has to be below the reactions needed ({required}).",
+        "-# Lower it, or raise the reactions needed.",
     ]
     assert configs.updates == []
     assert configs.configs[GUILD].settings == Settings(guild_id=GUILD, required=3, remove_at=2)
@@ -141,9 +142,9 @@ async def test_counting_refuses_remove_at_at_or_above_required(
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Numbers don't fit",
-        f"'Post removed at' is {removed}, but it must be below the reactions needed ({required}). "
-        "Lower remove-at or raise the reactions needed.",
+        "### ❌ Numbers don't fit",
+        f"'Post removed at' is {removed}, but it has to be below the reactions needed ({required}).",
+        "-# Lower it, or raise the reactions needed.",
     ]
     assert configs.updates == []
 
@@ -152,13 +153,13 @@ async def test_counting_refusal_speaks_the_callers_language(bot: SettingsBot, hu
     screen = await bot.command("counting", option("remove-at", 5), locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        "### Zahlen passen nicht zusammen",
-        "„Post entfernt bei“ ist 5, muss aber unter den nötigen Reaktionen (3) liegen. "
-        "Senke entfernen-ab oder erhöhe anzahl.",
+        "### ❌ Zahlen passen nicht zusammen",
+        "„Post entfernt bei“ ist 5, muss aber unter den nötigen Reaktionen (3) liegen.",
+        "-# Senke den Wert oder erhöhe die nötigen Reaktionen.",
     ]
 
 
-@pytest.mark.parametrize(("value", "filtered", "shown"), [(True, False, "yes"), (False, True, "no")])
+@pytest.mark.parametrize(("value", "filtered", "shown"), [(True, False, "🟢 On"), (False, True, "🔴 Off")])
 async def test_counting_maps_bot_messages_to_the_opposite_filter(
     bot: SettingsBot, hub: FakeHub, value: bool, filtered: bool, shown: str
 ) -> None:
@@ -172,7 +173,7 @@ async def test_counting_maps_bot_messages_to_the_opposite_filter(
             settings=Settings(guild_id=GUILD, filter_bots=filtered), update_mask=FieldMask(paths=["filter_bots"])
         )
     ]
-    assert screen.texts[4] == f"Bot messages on the board: {shown}"
+    assert screen.texts[4] == f"**Allow bot messages**\n{shown}"
 
 
 async def test_counting_sets_own_reactions(bot: SettingsBot, hub: FakeHub) -> None:
@@ -185,7 +186,7 @@ async def test_counting_sets_own_reactions(bot: SettingsBot, hub: FakeHub) -> No
             settings=Settings(guild_id=GUILD, self_stars=True), update_mask=FieldMask(paths=["self_stars"])
         )
     ]
-    assert screen.texts == [*DEFAULT_PAGE[:3], "Own reactions count: yes", DEFAULT_PAGE[4]]
+    assert screen.texts == [*DEFAULT_PAGE[:3], "**Count own reactions**\n🟢 On", DEFAULT_PAGE[4]]
 
 
 async def test_counting_keeps_a_stored_remove_at_when_other_options_change(bot: SettingsBot, hub: FakeHub) -> None:
@@ -200,4 +201,8 @@ async def test_counting_keeps_a_stored_remove_at_when_other_options_change(bot: 
             update_mask=FieldMask(paths=["required", "self_stars"]),
         )
     ]
-    assert screen.texts[1:4] == ["Reactions needed: 6", "Post removed at: 2", "Own reactions count: yes"]
+    assert screen.texts[1:4] == [
+        "**Reactions needed**\n6",
+        "**Post removed at**\n2",
+        "**Count own reactions**\n🟢 On",
+    ]

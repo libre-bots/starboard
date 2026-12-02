@@ -49,13 +49,15 @@ class ResetQuestion(risa.View):
             raise RuntimeError("the reset question renders only with its texts set")
         catalog, locale = self.catalog, self.locale
         return ui.Container(
-            ui.TextDisplay(f"### {catalog.text(locale, 'starboard-reset.title')}"),
+            ui.TextDisplay(f"### ⚠️ {catalog.text(locale, 'starboard-reset.title')}"),
             ui.TextDisplay(catalog.text(locale, "starboard-reset")),
-            ui.TextDisplay(catalog.text(locale, "starboard-reset.warning")),
+            ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-reset.warning')}"),
+            ui.Separator(),
             ui.Row(
                 ui.Button(
                     self.open_reset_modal,
                     label=catalog.text(locale, "starboard-reset.confirm"),
+                    emoji="🗑️",
                     style=hikari.ButtonStyle.DANGER,
                 ),
                 ui.Button(
@@ -86,7 +88,7 @@ class ResetQuestion(risa.View):
         locale = ctx.interaction.locale
         await ctx.edit(
             ui.Container(
-                ui.TextDisplay(f"### {catalog.text(locale, 'starboard-reset-kept.title')}"),
+                ui.TextDisplay(f"### ✅ {catalog.text(locale, 'starboard-reset-kept.title')}"),
                 ui.TextDisplay(catalog.text(locale, "starboard-reset-kept")),
                 accent_color=info.accent_color,
             )
@@ -110,10 +112,9 @@ async def reset_after_the_typed_name(
         "",
     )
     if guild is None or typed.strip().casefold() != guild.name.casefold():
-        mismatch = catalog.text(locale, "starboard-reset.mismatch")
         await interaction.create_initial_response(
             hikari.ResponseType.MESSAGE_CREATE,
-            **ui.render(refusal(catalog, locale, "starboard-reset-not-reset", mismatch)),
+            **ui.render(refusal(catalog, locale, "starboard-reset-not-reset")),
             flags=hikari.MessageFlag.EPHEMERAL,
         )
         return
@@ -127,13 +128,13 @@ async def reset_after_the_typed_name(
     except HubError as exc:
         # A call that ran out of time may still have been carried out, so the answer must not say nothing happened.
         _LOGGER.warning("Could not confirm the reset of guild %s: %s", guild.id, exc)
-        unconfirmed = catalog.text(locale, "starboard-reset-unconfirmed", reset=mentions.mention("settings reset"))
-        finished = refusal(catalog, locale, "starboard-reset-unconfirmed", unconfirmed)
+        finished = refusal(catalog, locale, "starboard-reset-unconfirmed", reset=mentions.mention("settings reset"))
     else:
-        done = catalog.text(locale, "starboard-reset-done", board=mentions.mention("settings board"))
+        board = mentions.mention("settings board")
         finished = ui.Container(
-            ui.TextDisplay(f"### {catalog.text(locale, 'starboard-reset-done.title')}"),
-            ui.TextDisplay(done),
+            ui.TextDisplay(f"### ✅ {catalog.text(locale, 'starboard-reset-done.title')}"),
+            ui.TextDisplay(catalog.text(locale, "starboard-reset-done")),
+            ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-reset-done.hint', board=board)}"),
             accent_color=info.accent_color,
         )
     await interaction.edit_initial_response(**ui.render(finished))

@@ -28,6 +28,11 @@ STARBOARD = BotInfo(
     accent_color=0xEF9F27,
     source_url="https://github.com/libre-bots/starboard",
 )
+OVERVIEW_HEADER = "## Starboard settings\n-# How the starboard works on this server. Open an area to change it."
+BOARD_HEADER = "## 📌 Board\n-# Where starred messages are posted, and whether the board is on."
+COUNTING_HEADER = "## 🔢 Counting\n-# How many reactions bring a message to the board, and which ones count."
+EMOJIS_HEADER = "## ⭐ Emojis\n-# The reactions that count for or against a message."
+LANGUAGE_HEADER = "## 🌐 Language\n-# The language I use for messages everyone on the server can see."
 BOARD_PERMISSIONS = (
     hikari.Permissions.VIEW_CHANNEL
     | hikari.Permissions.SEND_MESSAGES

@@ -12,8 +12,8 @@ from risa import ui
 
 from starboard.ext.settings.emojis import change_emojis
 from starboard.ext.settings.hub_calls import update_settings
-from starboard.ext.settings.pages import explain_refused_setting, refusal
-from starboard.ext.settings.panel import COUNTING_MODAL, EMOJIS_MODAL, MINUS, PLUS, REMOVE_AT, REQUIRED, Page, Panel
+from starboard.ext.settings.pages import Page, explain_refused_setting, refusal
+from starboard.ext.settings.panel import COUNTING_MODAL, EMOJIS_MODAL, MINUS, PLUS, REMOVE_AT, REQUIRED, Panel
 
 __all__ = ["change_counting_after_the_modal", "change_emojis_after_the_modal"]
 
@@ -43,21 +43,20 @@ async def change_counting_after_the_modal(
     refused: ui.Container | None = None
     unreadable = next((value for value in (required, remove_at) if value and not value.isdecimal()), None)
     if unreadable is not None:
-        text = catalog.text(locale, "starboard-counting-not-a-number", value=unreadable)
-        refused = refusal(catalog, locale, "starboard-counting-not-a-number", text)
+        refused = refusal(catalog, locale, "starboard-counting-not-a-number", value=unreadable)
     elif not required or not 1 <= int(required) <= 1000:
-        text = catalog.text(locale, "starboard-error-threshold")
-        refused = refusal(catalog, locale, "starboard-error-threshold", text)
+        refused = refusal(catalog, locale, "starboard-error-threshold")
     elif remove_at and int(remove_at) >= int(required):
-        text = catalog.text(locale, "starboard-counting-remove-at", remove_at=int(remove_at), required=int(required))
-        refused = refusal(catalog, locale, "starboard-counting-remove-at", text)
+        refused = refusal(
+            catalog, locale, "starboard-counting-remove-at", remove_at=int(remove_at), required=int(required)
+        )
     else:
         # An empty field in the mask clears the stored value, so the hub's default, one below required, applies.
         changed = Settings(guild_id=guild_id, required=int(required), remove_at=int(remove_at) if remove_at else None)
         try:
             await update_settings(configs, reporter, bot, changed, ["required", "remove_at"])
         except HubUnavailableError:
-            refused = refusal(catalog, locale, "kit-error-hub", catalog.text(locale, "kit-error-hub"))
+            refused = refusal(catalog, locale, "kit-error-hub", hint=None)
         except HubRequestError as exc:
             refused = explain_refused_setting([exc], catalog, locale)
             if refused is None:
@@ -95,7 +94,7 @@ async def change_emojis_after_the_modal(
             typed.get(PLUS, ""), typed.get(MINUS, ""), guild_id, bot, configs, reporter, catalog, locale
         )
     except HubUnavailableError:
-        refused = refusal(catalog, locale, "kit-error-hub", catalog.text(locale, "kit-error-hub"))
+        refused = refusal(catalog, locale, "kit-error-hub", hint=None)
     except HubRequestError as exc:
         refused = explain_refused_setting([exc], catalog, locale)
         if refused is None:

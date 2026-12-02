@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import enum
+from collections.abc import Awaitable, Callable
 
 import hikari
 import msgspec
@@ -13,6 +13,7 @@ from risa import ui
 from starboard.ext.settings.checks import TYPED_EMOJIS_LIMIT, missing_board_permissions
 from starboard.ext.settings.hub_calls import get_config, set_language, update_settings
 from starboard.ext.settings.pages import (
+    Page,
     board_page,
     counting_page,
     emojis_page,
@@ -23,7 +24,7 @@ from starboard.ext.settings.pages import (
     typed_emojis,
 )
 
-__all__ = ["COUNTING_MODAL", "EMOJIS_MODAL", "MINUS", "PLUS", "REMOVE_AT", "REQUIRED", "Page", "Panel"]
+__all__ = ["COUNTING_MODAL", "EMOJIS_MODAL", "MINUS", "PLUS", "REMOVE_AT", "REQUIRED", "Panel"]
 
 COUNTING_MODAL = "starboard-counting"
 EMOJIS_MODAL = "starboard-emojis"
@@ -31,22 +32,6 @@ REQUIRED = "required"
 REMOVE_AT = "remove-at"
 PLUS = "plus"
 MINUS = "minus"
-
-
-class Page(enum.StrEnum):
-    OVERVIEW = "overview"
-    BOARD = "board"
-    COUNTING = "counting"
-    EMOJIS = "emojis"
-    LANGUAGE = "language"
-
-
-_AREA_TITLES = {
-    Page.BOARD: "starboard-board.title",
-    Page.COUNTING: "starboard-counting.title",
-    Page.EMOJIS: "starboard-emojis.title",
-    Page.LANGUAGE: "starboard-language.title",
-}
 
 
 @risa.register(name="starboard-settings", defer=risa.AutoDefer.UPDATE)
@@ -62,6 +47,7 @@ class Panel(risa.View):
     config: risa.Prop[Config] = msgspec.field(default_factory=Config)
     missing: risa.Prop[tuple[hikari.Permissions, ...]] = ()
     language: risa.Prop[str] = "en-US"
+    avatar: risa.Prop[str | None] = None
     catalog: risa.Prop[Catalog | None] = None
     accent: risa.Prop[int] = 0
 
@@ -81,6 +67,9 @@ class Panel(risa.View):
                 raise RuntimeError("the settings panel runs in servers only")
             self.guild_id, self.locale = interaction.guild_id, str(interaction.locale)
         self.catalog, self.accent = catalog, info.accent_color
+        # The own user is in the cache only once the gateway is ready.
+        me = bot.get_me()
+        self.avatar = None if me is None else str(me.display_avatar_url)
         self.config = await get_config(configs, reporter, bot, self.guild_id)
         self.language = await languages.locale(self.guild_id)
         if channel_id := self.config.settings.channel_id:
@@ -97,52 +86,39 @@ class Panel(risa.View):
             label=catalog.text(locale, "starboard-panel.back"),
             style=hikari.ButtonStyle.SECONDARY,
         )
-        navigation = (ui.Separator(), ui.Row(back))
 
         match self.page:
             case Page.OVERVIEW:
-                areas = ui.TextSelect(
-                    self.open_area,
-                    *(ui.SelectOption(catalog.text(locale, title), page) for page, title in _AREA_TITLES.items()),
-                    placeholder=catalog.text(locale, "starboard-overview.choose"),
-                )
-                return overview_page(config, self.missing, self.language, catalog, locale, accent, ui.Row(areas))
+                opens = {
+                    page: ui.Button(
+                        risa.bind(self.open_area, page),
+                        label=catalog.text(locale, "starboard-overview.open"),
+                        style=hikari.ButtonStyle.SECONDARY,
+                    )
+                    for page in Page
+                    if page is not Page.OVERVIEW
+                }
+                return overview_page(config, self.missing, self.language, self.avatar, catalog, locale, accent, opens)
             case Page.BOARD:
-                channel = ui.ChannelSelect(
+                channels = ui.ChannelSelect(
                     self.choose_board_channel,
                     channel_types=[hikari.ChannelType.GUILD_TEXT, hikari.ChannelType.GUILD_NEWS],
                     placeholder=catalog.text(locale, "starboard-panel.channel"),
                 )
-                switch = ui.Button(
-                    risa.bind(self.switch_board, not settings.enabled),
-                    label=catalog.text(
-                        locale, "starboard-panel.switch-off" if settings.enabled else "starboard-panel.switch-on"
-                    ),
-                    style=hikari.ButtonStyle.SECONDARY if settings.enabled else hikari.ButtonStyle.SUCCESS,
-                )
-                return board_page(
-                    config, self.missing, catalog, locale, accent, ui.Row(channel), ui.Row(switch), *navigation
-                )
+                switch = _switch_button(self.switch_board, settings.enabled, catalog, locale)
+                return board_page(config, self.missing, catalog, locale, accent, channels, switch, back)
             case Page.COUNTING:
-                numbers = ui.Button(self.open_counting_modal, label=catalog.text(locale, "starboard-panel.numbers"))
-                own = ui.Button(
-                    risa.bind(self.count_own_reactions, not settings.self_stars),
-                    label=catalog.text(
-                        locale, "starboard-panel.ignore-own" if settings.self_stars else "starboard-panel.count-own"
-                    ),
-                    style=hikari.ButtonStyle.SECONDARY,
+                numbers = ui.Button(
+                    self.open_counting_modal, label=catalog.text(locale, "starboard-panel.numbers"), emoji="✏️"
                 )
-                bots = ui.Button(
-                    risa.bind(self.allow_bot_messages, settings.filter_bots),
-                    label=catalog.text(
-                        locale, "starboard-panel.allow-bots" if settings.filter_bots else "starboard-panel.ignore-bots"
-                    ),
-                    style=hikari.ButtonStyle.SECONDARY,
-                )
-                return counting_page(config, catalog, locale, accent, ui.Row(numbers, own, bots), *navigation)
+                own = _switch_button(self.count_own_reactions, settings.self_stars, catalog, locale)
+                bots = _switch_button(self.allow_bot_messages, not settings.filter_bots, catalog, locale)
+                return counting_page(config, catalog, locale, accent, numbers, own, bots, back)
             case Page.EMOJIS:
-                emojis = ui.Button(self.open_emojis_modal, label=catalog.text(locale, "starboard-panel.emojis"))
-                return emojis_page(config, catalog, locale, accent, ui.Row(emojis), *navigation)
+                change = ui.Button(
+                    self.open_emojis_modal, label=catalog.text(locale, "starboard-panel.emojis"), emoji="✏️"
+                )
+                return emojis_page(config, catalog, locale, accent, change, back)
             case Page.LANGUAGE:
                 named = sorted(
                     ((catalog.text(code, "kit-language-name"), str(code)) for code in catalog.locales),
@@ -150,14 +126,22 @@ class Panel(risa.View):
                 )
                 languages = ui.TextSelect(
                     self.choose_language,
-                    *(ui.SelectOption(name, code, default=code == self.language) for name, code in named),
+                    *(
+                        ui.SelectOption(
+                            name,
+                            code,
+                            emoji=catalog.text(code, "starboard-language.flag"),
+                            default=code == self.language,
+                        )
+                        for name, code in named
+                    ),
                     placeholder=catalog.text(locale, "starboard-panel.language"),
                 )
-                return language_page(self.language, catalog, locale, accent, ui.Row(languages), *navigation)
+                return language_page(self.language, catalog, locale, accent, languages, back)
 
     @risa.handler
-    async def open_area(self, ctx: risa.ComponentContext) -> None:
-        self.page = Page(ctx.values[0])
+    async def open_area(self, ctx: risa.ComponentContext, page: Page) -> None:
+        self.page = page
         await ctx.rerender()
 
     @risa.handler
@@ -197,8 +181,7 @@ class Panel(risa.View):
     ) -> None:
         channel_id = self.config.settings.channel_id
         if active and not channel_id:
-            text = catalog.text(self.locale, "starboard-board-no-channel.panel")
-            layout = refusal(catalog, self.locale, "starboard-board-no-channel", text)
+            layout = refusal(catalog, self.locale, "starboard-board-no-channel", hint="panel-hint")
             await ctx.respond(**ui.render(layout), ephemeral=True)
             return
         if active and self.missing:
@@ -289,3 +272,14 @@ class Panel(risa.View):
         await set_language(languages, reporter, bot, self.guild_id, ctx.values[0])
         self.language = await languages.locale(self.guild_id)
         await ctx.rerender()
+
+
+def _switch_button(
+    switch: Callable[[bool], Awaitable[None]], on: bool, catalog: Catalog, locale: hikari.Locale | str
+) -> ui.Button:
+    # The button carries the value it writes, so a click on an outdated panel still does what its label says.
+    return ui.Button(
+        risa.bind(switch, not on),
+        label=catalog.text(locale, "starboard-panel.switch-off" if on else "starboard-panel.switch-on"),
+        style=hikari.ButtonStyle.SECONDARY if on else hikari.ButtonStyle.SUCCESS,
+    )

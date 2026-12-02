@@ -73,8 +73,12 @@ reviews:
         the Fluent catalogs in src/starboard/locales, never from hard-coded strings, and every key exists in every
         language. Replies are Components V2 containers built with risa that look like kit's: an accent bar in the
         bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two sentences, at most one row of buttons at
-        the bottom. Only Discord ids are stored or sent to the hub; flag logging or storing message contents, user
-        names or tokens.
+        the bottom. The settings panel in ext/settings/pages.py, which /settings overview, board, counting and emojis
+        answer with, is built richer on purpose: a ## header with the area's emoji and a -# subtitle, the bot's
+        avatar as a thumbnail on the overview, dividers around the settings, each setting as a bold label over its
+        value in a section with its button beside it, 🟢 and 🔴 for on and off, and one row to go back at the bottom.
+        Red replies of /settings put ❌ before the ### title and end with a -# line that says what to do. Only Discord
+        ids are stored or sent to the hub; flag logging or storing message contents, user names or tokens.
     - path: "tests/**"
       instructions: >-
         Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's

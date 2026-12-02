@@ -11,8 +11,8 @@ from risa import ui
 
 from starboard.ext.settings.group import settings
 from starboard.ext.settings.hub_calls import get_config, update_settings
-from starboard.ext.settings.pages import refusal
-from starboard.ext.settings.panel import Page, Panel
+from starboard.ext.settings.pages import Page, refusal
+from starboard.ext.settings.panel import Panel
 
 __all__: list[str] = []
 
@@ -89,10 +89,13 @@ class _Counting(
             effective = (await get_config(configs, reporter, bot, guild_id)).settings
             FieldMask(paths=paths).MergeMessage(changed, effective)
             if effective.HasField("remove_at") and effective.remove_at >= effective.required:
-                text = catalog.text(
-                    locale, "starboard-counting-remove-at", remove_at=effective.remove_at, required=effective.required
+                layout = refusal(
+                    catalog,
+                    locale,
+                    "starboard-counting-remove-at",
+                    remove_at=effective.remove_at,
+                    required=effective.required,
                 )
-                layout = refusal(catalog, locale, "starboard-counting-remove-at", text)
                 await ctx.respond(**ui.render(layout), ephemeral=True)
                 return
         if paths:

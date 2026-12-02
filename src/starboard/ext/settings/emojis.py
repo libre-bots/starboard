@@ -14,8 +14,8 @@ from risa import ui
 from starboard.ext.settings.checks import TYPED_EMOJIS_LIMIT, parse_emojis
 from starboard.ext.settings.group import settings
 from starboard.ext.settings.hub_calls import get_config, set_emojis
-from starboard.ext.settings.pages import emoji_markup, refusal
-from starboard.ext.settings.panel import Page, Panel
+from starboard.ext.settings.pages import Page, emoji_markup, refusal
+from starboard.ext.settings.panel import Panel
 
 __all__ = ["change_emojis"]
 
@@ -95,8 +95,7 @@ async def change_emojis(
         minus = [] if typed_minus.strip() == "-" else await parse_emojis(typed_minus, guild_id, bot.rest)
     if isinstance(plus, str) or isinstance(minus, str):
         piece = next(typed for typed in (plus, minus) if isinstance(typed, str))
-        text = catalog.text(locale, "starboard-emojis-not-an-emoji", piece=piece)
-        return refusal(catalog, locale, "starboard-emojis-not-an-emoji", text)
+        return refusal(catalog, locale, "starboard-emojis-not-an-emoji", piece=piece)
 
     async with _GUILD_WRITES[guild_id]:
         if plus is None or minus is None:
@@ -108,14 +107,11 @@ async def change_emojis(
         together = [*plus, *minus]
         twice = next((emoji for index, emoji in enumerate(together) if emoji in together[:index]), None)
         if not plus:
-            text = catalog.text(locale, "starboard-emojis-plus-empty")
-            return refusal(catalog, locale, "starboard-emojis-plus-empty", text)
+            return refusal(catalog, locale, "starboard-emojis-plus-empty")
         if twice is not None:
-            text = catalog.text(locale, "starboard-emojis-twice", emoji=emoji_markup(twice))
-            return refusal(catalog, locale, "starboard-emojis-twice", text)
+            return refusal(catalog, locale, "starboard-emojis-twice", emoji=emoji_markup(twice))
         if len(together) > _EMOJI_LIMIT:
-            text = catalog.text(locale, "starboard-emojis-too-many", count=len(together))
-            return refusal(catalog, locale, "starboard-emojis-too-many", text)
+            return refusal(catalog, locale, "starboard-emojis-too-many", count=len(together))
         emojis = [
             *(BoardEmoji(emoji=emoji, kind=EMOJI_KIND_UP) for emoji in plus),
             *(BoardEmoji(emoji=emoji, kind=EMOJI_KIND_DOWN) for emoji in minus),

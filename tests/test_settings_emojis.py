@@ -14,7 +14,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     SetEmojisRequest,
     Settings,
 )
-from settings_bot import GUILD, STARBOARD, FakeHub, SettingsBot
+from settings_bot import EMOJIS_HEADER, GUILD, STARBOARD, FakeHub, SettingsBot
 
 PARTY = hikari.Snowflake(400)
 ELSEWHERE = hikari.Snowflake(401)
@@ -37,6 +37,15 @@ def stored(configs: FakeConfigService, *emojis: BoardEmoji) -> None:
     configs.configs[GUILD] = Config(settings=Settings(guild_id=GUILD, required=3), emojis=emojis)
 
 
+def page(plus: str, minus: str, count: int) -> list[str]:
+    return [
+        EMOJIS_HEADER,
+        f"**Plus**\n-# Count for a message\n{plus}",
+        f"**Minus**\n-# Count against a message\n{minus}",
+        f"-# {count} of 10 emojis, plus and minus together",
+    ]
+
+
 async def test_emojis_show_their_page_without_options(bot: SettingsBot, hub: FakeHub) -> None:
     configs, _, _ = hub
     stored(configs, up("⭐"), up("👍"), down("👎"))
@@ -44,14 +53,19 @@ async def test_emojis_show_their_page_without_options(bot: SettingsBot, hub: Fak
     screen = await bot.command("emojis")
 
     assert screen.accent == STARBOARD.accent_color
-    assert screen.texts == ["### Emojis", "Plus: ⭐ 👍", "Minus: 👎", "3 of 10 emojis"]
+    assert screen.texts == page("# ⭐ 👍", "# 👎", 3)
     assert configs.emojis == []
 
 
 async def test_emojis_page_speaks_the_callers_language(bot: SettingsBot) -> None:
     screen = await bot.command("emojis", locale=hikari.Locale.DE)
 
-    assert screen.texts == ["### Emojis", "Plus: ⭐", "Minus: keine", "1 von 10 Emojis"]
+    assert screen.texts == [
+        "## ⭐ Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
+        "**Plus**\n-# Zählen für eine Nachricht\n# ⭐",
+        "**Minus**\n-# Zählen gegen eine Nachricht\n*keine*",
+        "-# 1 von 10 Emojis, plus und minus zusammen",
+    ]
 
 
 async def test_emojis_set_plus_and_keep_minus(bot: SettingsBot, hub: FakeHub) -> None:
@@ -61,7 +75,7 @@ async def test_emojis_set_plus_and_keep_minus(bot: SettingsBot, hub: FakeHub) ->
     screen = await bot.command("emojis", option("plus", "⭐ 👍"))
 
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up("👍"), down("👎")])]
-    assert screen.texts == ["### Emojis", "Plus: ⭐ 👍", "Minus: 👎", "3 of 10 emojis"]
+    assert screen.texts == page("# ⭐ 👍", "# 👎", 3)
 
 
 async def test_emojis_set_minus_and_keep_plus(bot: SettingsBot, hub: FakeHub) -> None:
@@ -71,7 +85,7 @@ async def test_emojis_set_minus_and_keep_plus(bot: SettingsBot, hub: FakeHub) ->
     screen = await bot.command("emojis", option("minus", "👎 😐"))
 
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up("👍"), down("👎"), down("😐")])]
-    assert screen.texts == ["### Emojis", "Plus: ⭐ 👍", "Minus: 👎 😐", "4 of 10 emojis"]
+    assert screen.texts == page("# ⭐ 👍", "# 👎 😐", 4)
 
 
 async def test_emojis_changed_at_once_keep_both_changes(bot: SettingsBot, hub: FakeHub) -> None:
@@ -90,7 +104,7 @@ async def test_emojis_empty_minus_with_a_dash(bot: SettingsBot, hub: FakeHub) ->
     screen = await bot.command("emojis", option("minus", " - "))
 
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐")])]
-    assert screen.texts == ["### Emojis", "Plus: ⭐", "Minus: none", "1 of 10 emojis"]
+    assert screen.texts == page("# ⭐", "*none*", 1)
 
 
 @pytest.mark.parametrize(
@@ -142,7 +156,7 @@ async def test_emojis_accept_a_custom_emoji_of_this_server(bot: SettingsBot, hub
 
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, PARTY)
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up(PARTY)])]
-    assert screen.texts[1] == "Plus: ⭐ <:e:400>"
+    assert screen.texts[1] == "**Plus**\n-# Count for a message\n# ⭐ <:e:400>"
 
 
 async def test_emojis_refuse_a_custom_emoji_of_another_server(bot: SettingsBot, hub: FakeHub) -> None:
@@ -156,8 +170,9 @@ async def test_emojis_refuse_a_custom_emoji_of_another_server(bot: SettingsBot, 
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, ELSEWHERE)
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Not an emoji I can count",
-        "I can't count <:elsewhere:401>. Use standard emojis or this server's own.",
+        "### ❌ Not an emoji I can count",
+        "I can't count <:elsewhere:401>.",
+        "-# Use standard emojis or this server's own.",
     ]
     assert configs.emojis == []
 
@@ -173,8 +188,9 @@ async def test_emojis_refuse_a_custom_emoji_discord_cannot_look_up(bot: Settings
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, 2**64 - 1)
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Not an emoji I can count",
-        "I can't count <:x:18446744073709551615>. Use standard emojis or this server's own.",
+        "### ❌ Not an emoji I can count",
+        "I can't count <:x:18446744073709551615>.",
+        "-# Use standard emojis or this server's own.",
     ]
     assert configs.emojis == []
 
@@ -187,8 +203,9 @@ async def test_emojis_refuse_a_custom_emoji_id_beyond_64_bits(bot: SettingsBot, 
     bot.rest.fetch_emoji.assert_not_awaited()
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Not an emoji I can count",
-        "I can't count <:x:18446744073709551616>. Use standard emojis or this server's own.",
+        "### ❌ Not an emoji I can count",
+        "I can't count <:x:18446744073709551616>.",
+        "-# Use standard emojis or this server's own.",
     ]
     assert configs.emojis == []
 
@@ -211,8 +228,9 @@ async def test_emojis_refuse_text(bot: SettingsBot, hub: FakeHub, name: str, typ
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Not an emoji I can count",
-        f"I can't count {piece}. Use standard emojis or this server's own.",
+        "### ❌ Not an emoji I can count",
+        f"I can't count {piece}.",
+        "-# Use standard emojis or this server's own.",
     ]
     assert configs.emojis == []
 
@@ -224,8 +242,9 @@ async def test_emojis_refuse_an_empty_plus(bot: SettingsBot, hub: FakeHub) -> No
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Plus can't be empty",
-        "At least one emoji has to count for a message, so plus needs one or more.",
+        "### ❌ Plus can't be empty",
+        "At least one emoji has to count for a message.",
+        "-# Give plus one emoji or more.",
     ]
     assert configs.emojis == []
 
@@ -256,8 +275,9 @@ async def test_emojis_refuse_a_duplicate(
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Emoji given twice",
-        f"{twice} comes up twice. Give each emoji once, in plus or in minus.",
+        "### ❌ Emoji given twice",
+        f"{twice} comes up twice.",
+        "-# Give each emoji once, in plus or in minus.",
     ]
     assert configs.emojis == []
 
@@ -278,8 +298,9 @@ async def test_emojis_refuse_more_than_ten(bot: SettingsBot, hub: FakeHub, typed
 
     assert screen.accent == 0xE24B4A
     assert screen.texts == [
-        "### Too many emojis",
-        "That's 11 emojis, but the board takes at most 10, plus and minus together. Choose fewer.",
+        "### ❌ Too many emojis",
+        "That's 11 emojis, but the board takes at most 10, plus and minus together.",
+        "-# Choose fewer.",
     ]
     assert configs.emojis == []
 
@@ -290,7 +311,7 @@ async def test_emojis_take_ten(bot: SettingsBot, hub: FakeHub) -> None:
     screen = await bot.command("emojis", option("plus", "⭐👍👌😀😁😂🤣"), option("minus", "👎😐😡"))
 
     assert len(configs.emojis[0].emojis) == 10
-    assert screen.texts[3] == "10 of 10 emojis"
+    assert screen.texts[3] == "-# 10 of 10 emojis, plus and minus together"
 
 
 async def test_emojis_report_an_unknown_guild_and_try_again(bot: SettingsBot, hub: FakeHub) -> None:
@@ -301,7 +322,7 @@ async def test_emojis_report_an_unknown_guild_and_try_again(bot: SettingsBot, hu
 
     bot.reporter.joined.assert_awaited_once_with(GUILD, preferred_locale="de", member_count=12)
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("👍"), down("👎")])] * 2
-    assert screen.texts == ["### Emojis", "Plus: 👍", "Minus: 👎", "2 of 10 emojis"]
+    assert screen.texts == page("# 👍", "# 👎", 2)
 
 
 @pytest.mark.parametrize(
@@ -309,11 +330,15 @@ async def test_emojis_report_an_unknown_guild_and_try_again(bot: SettingsBot, hu
     [
         (
             "REASON_INVALID_EMOJI",
-            ["### Emoji not accepted", "I can't use this emoji for the board. Choose another one."],
+            ["### ❌ Emoji not accepted", "I can't use this emoji for the board.", "-# Choose another one."],
         ),
         (
             "REASON_LIMIT_REACHED",
-            ["### Too many", "That's more than the starboard can hold: at most 10 emojis in all. Choose fewer."],
+            [
+                "### ❌ Too many",
+                "That's more than the starboard can hold: at most 10 emojis in all.",
+                "-# Choose fewer.",
+            ],
         ),
     ],
 )

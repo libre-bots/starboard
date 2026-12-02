@@ -11,8 +11,8 @@ from risa import ui
 from starboard.ext.settings.checks import missing_board_permissions
 from starboard.ext.settings.group import settings
 from starboard.ext.settings.hub_calls import get_config, update_settings
-from starboard.ext.settings.pages import permissions_refusal, refusal
-from starboard.ext.settings.panel import Page, Panel
+from starboard.ext.settings.pages import Page, permissions_refusal, refusal
+from starboard.ext.settings.panel import Panel
 
 __all__: list[str] = []
 
@@ -66,8 +66,7 @@ class _Board(
             if self.channel is None:
                 channel_id = (await get_config(configs, reporter, bot, guild_id)).settings.channel_id
             if not channel_id:
-                text = catalog.text(locale, "starboard-board-no-channel")
-                layout = refusal(catalog, locale, "starboard-board-no-channel", text)
+                layout = refusal(catalog, locale, "starboard-board-no-channel")
                 await ctx.respond(**ui.render(layout), ephemeral=True)
                 return
             missing = await missing_board_permissions(bot, guild_id, hikari.Snowflake(channel_id))
