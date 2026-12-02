@@ -141,6 +141,37 @@ async def test_emojis_refuse_a_custom_emoji_of_another_server(bot: SettingsBot, 
     assert configs.emojis == []
 
 
+async def test_emojis_refuse_a_custom_emoji_discord_cannot_look_up(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    bot.rest.fetch_emoji.side_effect = hikari.BadRequestError(
+        url="https://discord.com/api/v10/guilds/100/emojis/18446744073709551615", headers={}, raw_body=b""
+    )
+
+    screen = await bot.command("emojis", option("plus", "⭐ <:x:18446744073709551615>"))
+
+    bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, 2**64 - 1)
+    assert screen.accent == 0xE24B4A
+    assert screen.texts == [
+        "### Not an emoji I can count",
+        "I can't count <:x:18446744073709551615>. Use standard emojis or this server's own.",
+    ]
+    assert configs.emojis == []
+
+
+async def test_emojis_refuse_a_custom_emoji_id_beyond_64_bits(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+
+    screen = await bot.command("emojis", option("plus", "⭐ <:x:18446744073709551616>"))
+
+    bot.rest.fetch_emoji.assert_not_awaited()
+    assert screen.accent == 0xE24B4A
+    assert screen.texts == [
+        "### Not an emoji I can count",
+        "I can't count <:x:18446744073709551616>. Use standard emojis or this server's own.",
+    ]
+    assert configs.emojis == []
+
+
 @pytest.mark.parametrize(
     ("name", "typed", "piece"),
     [

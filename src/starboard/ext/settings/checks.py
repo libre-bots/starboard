@@ -63,9 +63,12 @@ async def parse_emojis(text: str, guild_id: hikari.Snowflake, rest: hikari.api.R
     for piece in _EMOJI_PIECES.finditer(text):
         if piece["custom_id"] is not None:
             custom_id = int(piece["custom_id"])
+            # Discord ids and Emoji.custom_id are unsigned 64-bit integers.
+            if custom_id >= 2**64:
+                return piece[0]
             try:
                 await rest.fetch_emoji(guild_id, custom_id)
-            except hikari.NotFoundError:
+            except hikari.NotFoundError, hikari.BadRequestError:
                 return piece[0]
             emojis.append(Emoji(custom_id=custom_id))
             continue
