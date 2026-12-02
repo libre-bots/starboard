@@ -196,3 +196,8 @@ starboard-error-setting = Einen dieser Werte nimmt das Starboard nicht an.
 starboard-error-limit = Das ist mehr, als das Starboard fasst: höchstens 10 Emojis insgesamt.
     .title = Zu viele
     .hint = Wähle weniger.
+
+starboard-post =
+    .avatar = Avatar von { $author }
+    .reply = Antwort auf { $author }
+    .forwarded = Weitergeleitet

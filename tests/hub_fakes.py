@@ -125,6 +125,112 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         return starboard_pb2.ResetSettingsResponse()
 
 
+class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
+    """The hub's EntryService as the tests script it.
+
+    `GetEntry` finds an entry of `entries` by the id of its original, its post or its count message, and shows up in
+    `lookups`. `ReportStars` shows up in `reports` and answers with the next of `answers`, `ACTION_NONE` when none is
+    left. `ConfirmPost` shows up in `confirmations`; it fails with `UNAVAILABLE` while `unavailable` is above 0,
+    counting it down, and otherwise answers `confirmed`, by default a kept post with the counts last reported.
+    `ConfirmPostDeleted` shows up in `deleted`. With `broken` set, `GetEntry` and `ReportStars` fail with `INTERNAL`.
+    """
+
+    def __init__(self) -> None:
+        self.entries: list[starboard_pb2.Entry] = []
+        self.lookups: list[starboard_pb2.GetEntryRequest] = []
+        self.reports: list[starboard_pb2.ReportStarsRequest] = []
+        self.answers: list[starboard_pb2.ReportStarsResponse] = []
+        self.confirmations: list[starboard_pb2.ConfirmPostRequest] = []
+        self.confirmed: starboard_pb2.ConfirmPostResponse | None = None
+        self.unavailable = 0
+        self.deleted: list[starboard_pb2.ConfirmPostDeletedRequest] = []
+        self.broken = False
+
+    async def GetEntry(
+        self,
+        request: starboard_pb2.GetEntryRequest,
+        context: grpc.aio.ServicerContext[starboard_pb2.GetEntryRequest, Awaitable[starboard_pb2.GetEntryResponse]],
+    ) -> starboard_pb2.GetEntryResponse:
+        self.lookups.append(request)
+        if self.broken:
+            await context.abort(grpc.StatusCode.INTERNAL, "the hub broke")
+        for entry in self.entries:
+            if entry.guild_id == request.guild_id and request.message_id in (
+                entry.message_id,
+                entry.post.message_id,
+                entry.post.count_message_id,
+            ):
+                return starboard_pb2.GetEntryResponse(entry=entry)
+        return starboard_pb2.GetEntryResponse()
+
+    async def ReportStars(
+        self,
+        request: starboard_pb2.ReportStarsRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.ReportStarsRequest, Awaitable[starboard_pb2.ReportStarsResponse]
+        ],
+    ) -> starboard_pb2.ReportStarsResponse:
+        self.reports.append(request)
+        if self.broken:
+            await context.abort(grpc.StatusCode.INTERNAL, "the hub broke")
+        if not self.answers:
+            return starboard_pb2.ReportStarsResponse(action=starboard_pb2.ACTION_NONE)
+        return self.answers.pop(0)
+
+    async def ConfirmPost(
+        self,
+        request: starboard_pb2.ConfirmPostRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.ConfirmPostRequest, Awaitable[starboard_pb2.ConfirmPostResponse]
+        ],
+    ) -> starboard_pb2.ConfirmPostResponse:
+        self.confirmations.append(request)
+        if self.unavailable > 0:
+            self.unavailable -= 1
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
+        if self.confirmed is not None:
+            return self.confirmed
+        last = self.reports[-1]
+        return starboard_pb2.ConfirmPostResponse(kept=True, upvotes=last.upvotes, downvotes=last.downvotes)
+
+    async def RemoveEntry(
+        self,
+        request: starboard_pb2.RemoveEntryRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.RemoveEntryRequest, Awaitable[starboard_pb2.RemoveEntryResponse]
+        ],
+    ) -> starboard_pb2.RemoveEntryResponse:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not remove entries yet")
+
+    async def MarkPostRemoved(
+        self,
+        request: starboard_pb2.MarkPostRemovedRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.MarkPostRemovedRequest, Awaitable[starboard_pb2.MarkPostRemovedResponse]
+        ],
+    ) -> starboard_pb2.MarkPostRemovedResponse:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not mark removed posts yet")
+
+    async def TakePostsToDelete(
+        self,
+        request: starboard_pb2.TakePostsToDeleteRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.TakePostsToDeleteRequest, Awaitable[starboard_pb2.TakePostsToDeleteResponse]
+        ],
+    ) -> starboard_pb2.TakePostsToDeleteResponse:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not take posts to delete yet")
+
+    async def ConfirmPostDeleted(
+        self,
+        request: starboard_pb2.ConfirmPostDeletedRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.ConfirmPostDeletedRequest, Awaitable[starboard_pb2.ConfirmPostDeletedResponse]
+        ],
+    ) -> starboard_pb2.ConfirmPostDeletedResponse:
+        self.deleted.append(request)
+        return starboard_pb2.ConfirmPostDeletedResponse()
+
+
 class FakeGuildService(guilds_pb2_grpc.GuildServiceServicer):
     """The hub's GuildService for the guilds in `locales`, the only ones it knows.
 
@@ -222,11 +328,15 @@ async def abort_with_reason[Request, Response](
 
 
 @asynccontextmanager
-async def serving(configs: FakeConfigService, guilds: FakeGuildService | None = None) -> AsyncGenerator[Hub]:
+async def serving(
+    configs: FakeConfigService, guilds: FakeGuildService | None = None, entries: FakeEntryService | None = None
+) -> AsyncGenerator[Hub]:
     server = grpc.aio.server()
     starboard_pb2_grpc.add_ConfigServiceServicer_to_server(configs, server)
     if guilds is not None:
         guilds_pb2_grpc.add_GuildServiceServicer_to_server(guilds, server)
+    if entries is not None:
+        starboard_pb2_grpc.add_EntryServiceServicer_to_server(entries, server)
     port = server.add_insecure_port("127.0.0.1:0")
     await server.start()
     channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")

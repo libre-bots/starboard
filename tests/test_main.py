@@ -14,6 +14,7 @@ from librebots.kit import ApplicationEmojis, Hub, HubUnavailableError, connect_h
 
 from starboard import __main__ as bot_main
 from starboard.app import EMOJIS
+from starboard.ext.stars.tasks import MessageTasks
 
 
 @pytest.fixture(autouse=True)
@@ -92,3 +93,31 @@ def test_the_start_loads_the_emojis_before_the_shards_connect(monkeypatch: pytes
 
     assert bot_main.main([]) == 0
     assert loaded == [(application, EMOJIS)]
+
+
+def test_stopping_lets_the_message_tasks_finish_before_the_hub_closes(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
+    order: list[str] = []
+    hub = create_autospec(Hub, instance=True)
+    hub.channel = create_autospec(grpc.aio.Channel, instance=True)
+    hub.close.side_effect = lambda: order.append("hub closed")
+
+    async def close(_: MessageTasks, timeout: float) -> None:
+        order.append(f"tasks given {timeout} seconds")
+
+    monkeypatch.setattr(bot_main, "connect_hub", create_autospec(connect_hub, return_value=hub))
+    monkeypatch.setattr(MessageTasks, "close", close)
+
+    async def stop(bot: hikari.GatewayBot) -> None:
+        await bot.event_manager.dispatch(hikari.StoppingEvent(app=bot), return_tasks=True)
+
+    def run(bot: hikari.GatewayBot, **_: object) -> None:
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(stop(bot))
+        loop.close()
+
+    monkeypatch.setattr(hikari.GatewayBot, "run", run)
+
+    assert bot_main.main([]) == 0
+    assert order == [f"tasks given {bot_main.TASKS_FINISH_WITHIN} seconds", "hub closed"]

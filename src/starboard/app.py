@@ -16,15 +16,20 @@ EXTENSIONS = (
     "librebots.kit.ext.mentions",
     "librebots.kit.ext.privacy",
     "starboard.ext.settings",
+    "starboard.ext.stars",
+)
+INTENTS = (
+    hikari.Intents.GUILDS
+    | hikari.Intents.GUILD_MESSAGES
+    | hikari.Intents.GUILD_MESSAGE_REACTIONS
+    | hikari.Intents.MESSAGE_CONTENT
 )
 
 
 def build_bot(config: Config, *, sync_commands: bool) -> tuple[hikari.GatewayBot, lightbulb.Client, Catalog]:
     """Build the bot, its lightbulb and risa clients and its texts, without connecting to anything."""
     catalog = Catalog.load(LOCALES, Path(__file__).parent / "locales")
-    bot = hikari.GatewayBot(
-        config.discord_token, intents=hikari.Intents.GUILDS, logs=config.log_level, rest_url=config.rest_url
-    )
+    bot = hikari.GatewayBot(config.discord_token, intents=INTENTS, logs=config.log_level, rest_url=config.rest_url)
     client = lightbulb.client_from_app(
         bot,
         default_locale=hikari.Locale.EN_US,
