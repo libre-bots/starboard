@@ -28,11 +28,11 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
 
     assert screen.texts == [
         OVERVIEW_HEADER,
-        "## Board\n<#200> · On",
+        "### Board\n<#200> · On",
         f"> **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
-        "## Counting\n3 needed · removed at 2",
-        "## Emojis\nPlus ⭐ · Minus none",
-        "## Language\n🇺🇸 English",
+        "### Counting\n3 needed · removed at 2",
+        "### Emojis\nPlus ⭐ · Minus none",
+        "### Language\n🇺🇸 English",
     ]
     assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 4
 
@@ -44,8 +44,8 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Board",
             [
                 "# Board\n-# Where starred messages are posted, and whether the board is on.",
-                "## Channel\nNo channel yet\n-# Choose one in the menu below.",
-                "## Status",
+                "### Channel\nNo channel yet\n-# Choose one in the menu below.",
+                "### Status",
             ],
             ["Off", "Back to overview"],
         ),
@@ -53,10 +53,10 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Counting",
             [
                 "# Counting\n-# How many reactions bring a message to the board, and which ones count.",
-                "## Reactions needed\n3",
-                "## Post removed at\n2\n-# One below the reactions needed, as long as you set nothing else.",
-                "## Count own reactions",
-                "## Allow bot messages",
+                "### Reactions needed\n3",
+                "### Post removed at\n2\n-# One below the reactions needed, as long as you set nothing else.",
+                "### Count own reactions",
+                "### Allow bot messages",
             ],
             ["Change numbers", "Off", "On", "Back to overview"],
         ),
@@ -64,8 +64,8 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Emojis",
             [
                 "# Emojis\n-# The reactions that count for or against a message.",
-                "## Plus\n-# Count for a message\n# ⭐",
-                "## Minus\n-# Count against a message\n*none*",
+                "### Plus\n-# Count for a message\n# ⭐",
+                "### Minus\n-# Count against a message\n*none*",
                 "-# 1 of 10 emojis, plus and minus together",
             ],
             ["Change emojis", "Back to overview"],
@@ -74,7 +74,7 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Language",
             [
                 "# Language\n-# The language I use for messages everyone on the server can see.",
-                "## Server language\n🇺🇸 English",
+                "### Server language\n🇺🇸 English",
                 "-# This panel stays in your own Discord language.",
             ],
             ["Back to overview"],

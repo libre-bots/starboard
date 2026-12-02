@@ -168,7 +168,7 @@ def board_page(
         *([_missing_permissions_warning(settings.channel_id, missing, catalog, icons, locale)] if missing else []),
         ui.Row(channels),
         ui.Separator(divider=False),
-        ui.Section(ui.TextDisplay(f"## {catalog.text(locale, 'starboard-board.status')}"), accessory=switch),
+        ui.Section(ui.TextDisplay(f"### {catalog.text(locale, 'starboard-board.status')}"), accessory=switch),
         ui.Separator(),
         ui.Row(back),
         accent_color=accent,
@@ -200,10 +200,10 @@ def counting_page(
         ),
         ui.Separator(divider=False),
         ui.Section(
-            ui.TextDisplay(f"## {catalog.text(locale, 'starboard-counting.own-reactions')}"), accessory=own_reactions
+            ui.TextDisplay(f"### {catalog.text(locale, 'starboard-counting.own-reactions')}"), accessory=own_reactions
         ),
         ui.Section(
-            ui.TextDisplay(f"## {catalog.text(locale, 'starboard-counting.bot-messages')}"), accessory=bot_messages
+            ui.TextDisplay(f"### {catalog.text(locale, 'starboard-counting.bot-messages')}"), accessory=bot_messages
         ),
         ui.Separator(),
         ui.Row(back),
@@ -285,7 +285,7 @@ def _area_header(page: Page, catalog: Catalog, icons: ApplicationEmojis, locale:
 
 
 def _labelled_value(label: str, value: str) -> ui.TextDisplay:
-    return ui.TextDisplay(f"## {label}\n{value}")
+    return ui.TextDisplay(f"### {label}\n{value}")
 
 
 def _missing_permissions_warning(

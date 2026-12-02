@@ -66,8 +66,8 @@ async def test_board_starts_over_after_a_reset(bot: SettingsBot, hub: FakeHub) -
 
     assert screen.texts == [
         BOARD_HEADER,
-        "## Channel\nNo channel yet\n-# Choose one in the menu below.",
-        "## Status",
+        "### Channel\nNo channel yet\n-# Choose one in the menu below.",
+        "### Status",
     ]
     assert screen.switch("Status") == OFF_SWITCH
 

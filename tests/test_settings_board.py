@@ -31,9 +31,9 @@ CHOSEN_CHANNEL = hikari.CommandInteractionOption(
 ON = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=True, options=None)
 OFF = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=False, options=None)
 ALL_FIVE = "View Channel, Send Messages, Read Message History, Add Reactions, Attach Files"
-BOARD_CHANNEL = "## Channel\n<#200>"
-NO_BOARD_CHANNEL = "## Channel\nNo channel yet\n-# Choose one in the menu below."
-STATUS = "## Status"
+BOARD_CHANNEL = "### Channel\n<#200>"
+NO_BOARD_CHANNEL = "### Channel\nNo channel yet\n-# Choose one in the menu below."
+STATUS = "### Status"
 PERMISSIONS_HINT = "-# Give them to me in the channel's settings, or choose another channel."
 
 
@@ -65,8 +65,8 @@ async def test_board_page_speaks_the_callers_language(bot: SettingsBot) -> None:
 
     assert screen.texts == [
         f"# {BOARD_ICON} Board\n-# Wohin die Nachrichten mit Sternen kommen und ob das Board an ist.",
-        "## Kanal\nNoch kein Kanal\n-# Wähle einen im Menü darunter.",
-        "## Status",
+        "### Kanal\nNoch kein Kanal\n-# Wähle einen im Menü darunter.",
+        "### Status",
     ]
     assert screen.switch("Status") == ("Aus", BUTTON_ICONS["toggle_off"])
 

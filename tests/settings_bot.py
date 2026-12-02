@@ -87,7 +87,7 @@ type FakeHub = tuple[FakeConfigService, FakeGuildService, Hub]
 
 class Screen:
     """What a message shows. A section's accessory is kept under the first line of its text without the markdown,
-    such as `Status` for a section that starts with `## Status`."""
+    such as `Status` for a section that starts with `### Status`."""
 
     def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
         (container,) = components

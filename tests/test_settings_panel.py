@@ -48,10 +48,10 @@ PARTY = hikari.Snowflake(400)
 AREAS = [f"{BOARD_ICON} Board", f"{COUNTING_ICON} Counting", f"{EMOJIS_ICON} Emojis", f"{LANGUAGE_ICON} Language"]
 OVERVIEW = [
     OVERVIEW_HEADER,
-    f"## {BOARD_ICON} Board\nNo channel yet · {OFF_ICON} Off",
-    f"## {COUNTING_ICON} Counting\n3 needed · removed at 2",
-    f"## {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus none",
-    f"## {LANGUAGE_ICON} Language\n🇺🇸 English",
+    f"### {BOARD_ICON} Board\nNo channel yet · {OFF_ICON} Off",
+    f"### {COUNTING_ICON} Counting\n3 needed · removed at 2",
+    f"### {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus none",
+    f"### {LANGUAGE_ICON} Language\n🇺🇸 English",
 ]
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
 NUMBER_NOT_ACCEPTED = [
@@ -144,10 +144,10 @@ async def test_overview_shows_the_stored_values(bot: SettingsBot, hub: FakeHub) 
 
     assert screen.texts == [
         OVERVIEW_HEADER,
-        f"## {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
-        f"## {COUNTING_ICON} Counting\n5 needed · removed at 1",
-        f"## {EMOJIS_ICON} Emojis\nPlus ⭐ <:e:400> · Minus 👎",
-        f"## {LANGUAGE_ICON} Language\n🇩🇪 Deutsch",
+        f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
+        f"### {COUNTING_ICON} Counting\n5 needed · removed at 1",
+        f"### {EMOJIS_ICON} Emojis\nPlus ⭐ <:e:400> · Minus 👎",
+        f"### {LANGUAGE_ICON} Language\n🇩🇪 Deutsch",
     ]
 
 
@@ -159,7 +159,7 @@ async def test_overview_warns_about_missing_permissions(bot: SettingsBot, hub: F
     screen = await bot.command("overview")
 
     assert screen.texts[1:3] == [
-        f"## {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
+        f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> Attach Files",
     ]
 
@@ -250,7 +250,7 @@ async def test_navigation_shows_what_changed_elsewhere(bot: SettingsBot, hub: Fa
 
     await bot.click(overview, f"{COUNTING_ICON} Counting")
 
-    assert bot.updated_screen().texts[1] == "## Reactions needed\n7"
+    assert bot.updated_screen().texts[1] == "### Reactions needed\n7"
 
 
 @pytest.mark.parametrize(
@@ -295,7 +295,7 @@ async def test_board_channel_select_writes_only_the_channel(bot: SettingsBot, hu
         )
     ]
     screen = bot.updated_screen()
-    assert screen.texts == [BOARD_HEADER, "## Channel\n<#200>", "## Status"]
+    assert screen.texts == [BOARD_HEADER, "### Channel\n<#200>", "### Status"]
     assert screen.switch("Status") == OFF_SWITCH
 
 
@@ -333,7 +333,7 @@ async def test_board_switches_on_and_off(bot: SettingsBot, hub: FakeHub) -> None
             settings=Settings(guild_id=GUILD, enabled=False), update_mask=FieldMask(paths=["enabled"])
         ),
     ]
-    assert switched_on.texts == [BOARD_HEADER, "## Channel\n<#200>", "## Status"]
+    assert switched_on.texts == [BOARD_HEADER, "### Channel\n<#200>", "### Status"]
     assert board.switch("Status") == OFF_SWITCH
     assert switched_on.switch("Status") == ON_SWITCH
     assert bot.updated_screen().switch("Status") == OFF_SWITCH
@@ -377,7 +377,7 @@ async def test_a_switch_is_a_heading_with_a_button_that_shows_the_state(bot: Set
 
     screen = await bot.command("counting")
 
-    assert screen.texts[3:5] == ["## Count own reactions", "## Allow bot messages"]
+    assert screen.texts[3:5] == ["### Count own reactions", "### Allow bot messages"]
     assert screen.switch("Count own reactions") == OFF_SWITCH
     assert screen.switch("Allow bot messages") == ON_SWITCH
     own, bots = screen.sections["Count own reactions"], screen.sections["Allow bot messages"]
@@ -458,7 +458,7 @@ async def test_counting_modal_writes_both_numbers(bot: SettingsBot, hub: FakeHub
             update_mask=FieldMask(paths=["required", "remove_at"]),
         )
     ]
-    assert redrawn(submitted).texts[:3] == [COUNTING_HEADER, "## Reactions needed\n6", "## Post removed at\n4"]
+    assert redrawn(submitted).texts[:3] == [COUNTING_HEADER, "### Reactions needed\n6", "### Post removed at\n4"]
 
 
 async def test_counting_modal_clears_remove_at_when_empty(bot: SettingsBot, hub: FakeHub) -> None:
@@ -474,7 +474,7 @@ async def test_counting_modal_clears_remove_at_when_empty(bot: SettingsBot, hub:
         )
     ]
     assert not configs.configs[GUILD].settings.HasField("remove_at")
-    assert redrawn(submitted).texts[2] == f"## Post removed at\n4\n{REMOVE_AT_DEFAULT}"
+    assert redrawn(submitted).texts[2] == f"### Post removed at\n4\n{REMOVE_AT_DEFAULT}"
 
 
 @pytest.mark.parametrize(
@@ -578,8 +578,8 @@ async def test_emojis_modal_writes_both_lists(bot: SettingsBot, hub: FakeHub, mi
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up(PARTY), up("👍")])]
     assert redrawn(submitted).texts == [
         EMOJIS_HEADER,
-        "## Plus\n-# Count for a message\n# ⭐ <:e:400> 👍",
-        "## Minus\n-# Count against a message\n*none*",
+        "### Plus\n-# Count for a message\n# ⭐ <:e:400> 👍",
+        "### Minus\n-# Count against a message\n*none*",
         "-# 3 of 10 emojis, plus and minus together",
     ]
 
@@ -641,7 +641,7 @@ async def test_language_select_marks_the_stored_language(bot: SettingsBot, hub: 
     screen = bot.updated_screen()
     assert screen.texts == [
         LANGUAGE_HEADER,
-        "## Server language\n🇩🇪 Deutsch",
+        "### Server language\n🇩🇪 Deutsch",
         "-# This panel stays in your own Discord language.",
     ]
     options = screen.selects["Choose a language"]["options"]
@@ -661,10 +661,10 @@ async def test_language_select_writes_the_locale_and_the_next_page_speaks_it(bot
 
     assert guilds.locales[GUILD] == "de"
     language = bot.updated_screen()
-    assert language.texts[1] == "## Server language\n🇩🇪 Deutsch"
+    assert language.texts[1] == "### Server language\n🇩🇪 Deutsch"
     assert [option["default"] for option in language.selects["Choose a language"]["options"]] == [True, False]
     await bot.click(language, "Back to overview")
-    assert bot.updated_screen().texts[-1] == f"## {LANGUAGE_ICON} Language\n🇩🇪 Deutsch"
+    assert bot.updated_screen().texts[-1] == f"### {LANGUAGE_ICON} Language\n🇩🇪 Deutsch"
 
 
 async def test_language_select_reports_an_unknown_guild_and_tries_again(bot: SettingsBot, hub: FakeHub) -> None:
@@ -681,7 +681,7 @@ async def test_language_select_reports_an_unknown_guild_and_tries_again(bot: Set
 
     bot.reporter.joined.assert_awaited_once_with(GUILD, preferred_locale="de", member_count=12)
     assert guilds.locales[GUILD] == "en-US"
-    assert bot.updated_screen().texts[1] == "## Server language\n🇺🇸 English"
+    assert bot.updated_screen().texts[1] == "### Server language\n🇺🇸 English"
 
 
 async def test_a_panel_from_before_a_restart_still_answers(bot: SettingsBot, hub: FakeHub) -> None:
@@ -731,18 +731,18 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
     assert overview.texts == [
         "# Starboard-Einstellungen\n-# So arbeitet das Starboard auf diesem Server. "
         "Öffne einen Bereich, um ihn zu ändern.",
-        f"## {BOARD_ICON} Board\n<#200> · {ON_ICON} An",
-        f"## {COUNTING_ICON} Zählen\n4 nötig · entfernt bei 1",
-        f"## {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus keine",
-        f"## {LANGUAGE_ICON} Sprache\n🇺🇸 English",
+        f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} An",
+        f"### {COUNTING_ICON} Zählen\n4 nötig · entfernt bei 1",
+        f"### {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus keine",
+        f"### {LANGUAGE_ICON} Sprache\n🇺🇸 English",
     ]
     assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"
     assert counting.texts == [
         f"# {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
-        "## Nötige Reaktionen\n4",
-        "## Post entfernt bei\n1",
-        "## Eigene Reaktionen zählen",
-        "## Bot-Nachrichten zulassen",
+        "### Nötige Reaktionen\n4",
+        "### Post entfernt bei\n1",
+        "### Eigene Reaktionen zählen",
+        "### Bot-Nachrichten zulassen",
     ]
     assert {heading: accessory["label"] for heading, accessory in counting.sections.items()} == {
         "Nötige Reaktionen": "Zahlen ändern",
