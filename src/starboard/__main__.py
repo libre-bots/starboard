@@ -14,14 +14,17 @@ from librebots.kit import (
     CommandMentions,
     Config,
     ConfigError,
+    GuildLanguages,
     GuildReporter,
     Hub,
     HubError,
     Privacy,
     connect_hub,
 )
+from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 
 from starboard.app import EXTENSIONS, build_bot
+from starboard.config_cache import ConfigCache
 
 HUB_TIMEOUT = 60
 
@@ -52,13 +55,19 @@ def main(argv: list[str]) -> int:
         return 1
 
     privacy = Privacy(hub)
+    languages = GuildLanguages(hub)
+    configs = ConfigServiceStub(hub.channel)
+    config_cache = ConfigCache(configs)
     registry = client.di.registry_for(lightbulb.di.Contexts.DEFAULT)
     registry.register_value(Config, config)
     registry.register_value(Catalog, catalog)
     registry.register_value(Hub, hub)
     registry.register_value(GuildReporter, GuildReporter(hub))
+    registry.register_value(GuildLanguages, languages)
     registry.register_value(Privacy, privacy)
     registry.register_value(CommandMentions, CommandMentions(bot.rest))
+    registry.register_value(ConfigServiceStub, configs)
+    registry.register_value(ConfigCache, config_cache)
     registry.register_value(
         BotInfo,
         BotInfo(
@@ -71,11 +80,18 @@ def main(argv: list[str]) -> int:
     )
     loop.run_until_complete(client.load_extensions(*EXTENSIONS))
 
+    async def follow_hub_changes(_: hikari.StartedEvent) -> None:
+        config_cache.start(bot.shards.keys(), bot.shard_count)
+        languages.start(bot.shards.keys(), bot.shard_count)
+
     async def close_hub(_: hikari.StoppingEvent) -> None:
+        await config_cache.close()
+        await languages.close()
         await privacy.close()
         await hub.close()
 
     bot.subscribe(hikari.StartedEvent, client.start)
+    bot.subscribe(hikari.StartedEvent, follow_hub_changes)
     bot.subscribe(hikari.StoppingEvent, close_hub)
     bot.run(shard_ids=config.shard_ids, shard_count=config.shard_count)
     return 0

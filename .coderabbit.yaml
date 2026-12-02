@@ -57,7 +57,8 @@ reviews:
         Flag Any leaking into signatures, casts and "type: ignore" without a stated reason, and missing return
         types. In async code flag blocking calls (time.sleep, synchronous file or network I/O, subprocess.run),
         tasks created without keeping a reference or handling their exceptions, and locks held across awaits that
-        call the network. Flag "except Exception" or bare except that hides failures, mutable default arguments,
+        call the network, unless the lock keeps a read and the write that depends on it together. Flag "except
+        Exception" or bare except that hides failures, mutable default arguments,
         and work done at import time. Tests check behaviour through public interfaces, not private attributes, and
         never wait on wall-clock time without a timeout.
     - path: "src/starboard/**"
@@ -66,18 +67,22 @@ reviews:
         settings and data in the hub through the librebots-hub client. "python -m starboard" runs the gateway and
         never registers commands or changes the bot's profile; "python -m starboard.setup" is a one-off step that
         uses only the REST client, registers the slash commands, sets the avatar and banner unless APPLY_PROFILE is
-        off, and exits. A process acts only for the guilds of its own shards; flag code that assumes one process
-        sees every guild. User-facing text comes from the Fluent catalogs in src/starboard/locales, never from
-        hard-coded strings, and every key exists in every language. Replies are Components V2 containers built with
-        risa that look like kit's: an accent bar in the bot's colour (#EF9F27, #E24B4A for errors), a ### title, one
-        or two sentences, at most one row of buttons at the bottom. Only Discord ids are stored or sent to the hub;
-        flag logging or storing message contents, user names or tokens.
+        off, and exits. Members who may manage a server change the starboard through the guild-only /settings group
+        (board, counting, emojis, language, reset); a value it refuses changes nothing. A process acts only for the
+        guilds of its own shards; flag code that assumes one process sees every guild. User-facing text comes from
+        the Fluent catalogs in src/starboard/locales, never from hard-coded strings, and every key exists in every
+        language. Replies are Components V2 containers built with risa that look like kit's: an accent bar in the
+        bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two sentences, at most one row of buttons at
+        the bottom. Only Discord ids are stored or sent to the hub; flag logging or storing message contents, user
+        names or tokens.
     - path: "tests/**"
       instructions: >-
-        Tests never reach Discord or a running hub. Where a test needs either, it uses create_autospec mocks of
-        hikari's and kit's types; hikari objects that open no connection, such as a GatewayBot that is never
-        started, may be real. Flag sleeps used for synchronisation and tests that only assert that a call did
-        not raise.
+        Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's
+        and kit's types; hikari objects that open no connection, such as a GatewayBot that is never started, may be
+        real. The hub is stood in for by the fakes in tests/hub_fakes.py, served in-process over gRPC on
+        localhost, so the real hub client and its error handling run; do not ask to replace them with mocks. Flag
+        sleeps used for synchronisation and tests that only assert that a call did not raise; a poll bounded by a
+        timeout is fine where the code under test offers nothing to await, such as the config cache.
     - path: "Dockerfile"
       instructions: >-
         The final stage runs as the non-root user bot and holds only the virtual environment. Dependencies come from

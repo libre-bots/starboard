@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable
+from contextlib import asynccontextmanager
+
+import grpc
+import grpc.aio
+from google.rpc import error_details_pb2, status_pb2  # pyright: ignore[reportMissingTypeStubs]
+from librebots.hub.v1 import guilds_pb2, guilds_pb2_grpc
+from librebots.hub.v1.guilds_pb2_grpc import GuildServiceStub
+from librebots.hub.v1.privacy_pb2_grpc import PrivacyServiceStub
+from librebots.hub.v1.stats_pb2_grpc import StatsServiceStub
+from librebots.kit import Hub
+from librebots.starboard.v1 import starboard_pb2, starboard_pb2_grpc
+
+type WatchItem = starboard_pb2.WatchConfigResponse | grpc.StatusCode | None
+
+
+class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
+    """The hub's ConfigService as the tests script it.
+
+    `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does, `UpdateSettings`
+    changes the masked settings of that config, and `SetEmojis` replaces its emojis. All three refuse a guild in
+    `unregistered` once with `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right after; the two writes
+    refuse with the reason in `refusal` when it is set. Each `WatchConfig` stream shows up in `streams` as a queue: the
+    test puts messages into it, a status code to end the stream with that error, or `None` to end it normally.
+    """
+
+    def __init__(self) -> None:
+        self.streams: asyncio.Queue[asyncio.Queue[WatchItem]] = asyncio.Queue()
+        self.watched: list[starboard_pb2.WatchConfigRequest] = []
+        self.updates: list[starboard_pb2.UpdateSettingsRequest] = []
+        self.emojis: list[starboard_pb2.SetEmojisRequest] = []
+        self.resets: list[starboard_pb2.ResetSettingsRequest] = []
+        self.configs: dict[int, starboard_pb2.Config] = {}
+        self.unregistered: set[int] = set()
+        self.refusal: str | None = None
+        self.unavailable = False
+
+    async def WatchConfig(
+        self,
+        request: starboard_pb2.WatchConfigRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.WatchConfigRequest, AsyncIterator[starboard_pb2.WatchConfigResponse]
+        ],
+    ) -> AsyncIterator[starboard_pb2.WatchConfigResponse]:
+        self.watched.append(request)
+        stream: asyncio.Queue[WatchItem] = asyncio.Queue()
+        await self.streams.put(stream)
+        while (item := await stream.get()) is not None:
+            if isinstance(item, grpc.StatusCode):
+                await context.abort(item, "the watch broke")
+            yield item
+
+    async def GetConfig(
+        self,
+        request: starboard_pb2.GetConfigRequest,
+        context: grpc.aio.ServicerContext[starboard_pb2.GetConfigRequest, Awaitable[starboard_pb2.GetConfigResponse]],
+    ) -> starboard_pb2.GetConfigResponse:
+        if request.guild_id in self.unregistered:
+            self.unregistered.discard(request.guild_id)
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
+        config = self.configs.setdefault(request.guild_id, default_config(request.guild_id))
+        return starboard_pb2.GetConfigResponse(config=config)
+
+    async def SetTiers(
+        self,
+        request: starboard_pb2.SetTiersRequest,
+        context: grpc.aio.ServicerContext[starboard_pb2.SetTiersRequest, Awaitable[starboard_pb2.SetTiersResponse]],
+    ) -> starboard_pb2.SetTiersResponse:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not set tiers yet")
+
+    async def UpdateSettings(
+        self,
+        request: starboard_pb2.UpdateSettingsRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.UpdateSettingsRequest, Awaitable[starboard_pb2.UpdateSettingsResponse]
+        ],
+    ) -> starboard_pb2.UpdateSettingsResponse:
+        self.updates.append(request)
+        if request.settings.guild_id in self.unregistered:
+            self.unregistered.discard(request.settings.guild_id)
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
+        if self.refusal is not None:
+            await abort_with_reason(context, grpc.StatusCode.INVALID_ARGUMENT, self.refusal)
+        guild_id = request.settings.guild_id
+        config = self.configs.setdefault(guild_id, default_config(guild_id))
+        request.update_mask.MergeMessage(request.settings, config.settings)
+        return starboard_pb2.UpdateSettingsResponse(config=config)
+
+    async def SetEmojis(
+        self,
+        request: starboard_pb2.SetEmojisRequest,
+        context: grpc.aio.ServicerContext[starboard_pb2.SetEmojisRequest, Awaitable[starboard_pb2.SetEmojisResponse]],
+    ) -> starboard_pb2.SetEmojisResponse:
+        self.emojis.append(request)
+        if request.guild_id in self.unregistered:
+            self.unregistered.discard(request.guild_id)
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
+        if self.refusal is not None:
+            await abort_with_reason(context, grpc.StatusCode.INVALID_ARGUMENT, self.refusal)
+        config = self.configs.setdefault(request.guild_id, default_config(request.guild_id))
+        del config.emojis[:]
+        config.emojis.extend(request.emojis)
+        return starboard_pb2.SetEmojisResponse(config=config)
+
+    async def ResetSettings(
+        self,
+        request: starboard_pb2.ResetSettingsRequest,
+        context: grpc.aio.ServicerContext[
+            starboard_pb2.ResetSettingsRequest, Awaitable[starboard_pb2.ResetSettingsResponse]
+        ],
+    ) -> starboard_pb2.ResetSettingsResponse:
+        self.resets.append(request)
+        if self.unavailable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
+        if not request.fields:
+            self.configs.pop(request.guild_id, None)
+        return starboard_pb2.ResetSettingsResponse()
+
+
+class FakeGuildService(guilds_pb2_grpc.GuildServiceServicer):
+    """The hub's GuildService for the guilds in `locales`, the only ones it knows.
+
+    The tests report guilds through a stand-in `GuildReporter` and do not follow language changes, so those calls fail.
+    """
+
+    def __init__(self) -> None:
+        self.locales: dict[int, str] = {}
+
+    async def GuildJoined(
+        self,
+        request: guilds_pb2.GuildJoinedRequest,
+        context: grpc.aio.ServicerContext[guilds_pb2.GuildJoinedRequest, Awaitable[guilds_pb2.GuildJoinedResponse]],
+    ) -> guilds_pb2.GuildJoinedResponse:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the tests report guilds through a stand-in")
+
+    async def GuildLeft(
+        self,
+        request: guilds_pb2.GuildLeftRequest,
+        context: grpc.aio.ServicerContext[guilds_pb2.GuildLeftRequest, Awaitable[guilds_pb2.GuildLeftResponse]],
+    ) -> guilds_pb2.GuildLeftResponse:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the tests report guilds through a stand-in")
+
+    async def SyncGuilds(
+        self,
+        request: guilds_pb2.SyncGuildsRequest,
+        context: grpc.aio.ServicerContext[guilds_pb2.SyncGuildsRequest, Awaitable[guilds_pb2.SyncGuildsResponse]],
+    ) -> guilds_pb2.SyncGuildsResponse:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the tests report guilds through a stand-in")
+
+    async def WatchGuildSettings(
+        self,
+        request: guilds_pb2.WatchGuildSettingsRequest,
+        context: grpc.aio.ServicerContext[
+            guilds_pb2.WatchGuildSettingsRequest, AsyncIterator[guilds_pb2.WatchGuildSettingsResponse]
+        ],
+    ) -> AsyncIterator[guilds_pb2.WatchGuildSettingsResponse]:
+        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the tests do not follow language changes")
+        yield guilds_pb2.WatchGuildSettingsResponse()
+
+    async def GetGuildSettings(
+        self,
+        request: guilds_pb2.GetGuildSettingsRequest,
+        context: grpc.aio.ServicerContext[
+            guilds_pb2.GetGuildSettingsRequest, Awaitable[guilds_pb2.GetGuildSettingsResponse]
+        ],
+    ) -> guilds_pb2.GetGuildSettingsResponse:
+        if request.guild_id not in self.locales:
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
+        settings = guilds_pb2.GuildSettings(guild_id=request.guild_id, locale=self.locales[request.guild_id])
+        return guilds_pb2.GetGuildSettingsResponse(settings=settings)
+
+    async def UpdateGuildSettings(
+        self,
+        request: guilds_pb2.UpdateGuildSettingsRequest,
+        context: grpc.aio.ServicerContext[
+            guilds_pb2.UpdateGuildSettingsRequest, Awaitable[guilds_pb2.UpdateGuildSettingsResponse]
+        ],
+    ) -> guilds_pb2.UpdateGuildSettingsResponse:
+        if request.guild_id not in self.locales:
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
+        self.locales[request.guild_id] = request.locale
+        settings = guilds_pb2.GuildSettings(guild_id=request.guild_id, locale=request.locale)
+        return guilds_pb2.UpdateGuildSettingsResponse(settings=settings)
+
+
+def default_config(guild_id: int) -> starboard_pb2.Config:
+    """The config hub 0.3.0 creates for a guild that has none."""
+    settings = starboard_pb2.Settings(
+        guild_id=guild_id,
+        required=3,
+        react_on_post=starboard_pb2.REACT_ON_POST_UPVOTE,
+        sync_edits=True,
+        sync_deletes=True,
+        on_post_deleted=starboard_pb2.ON_POST_DELETED_FREEZE,
+        name_style=starboard_pb2.NAME_STYLE_DISPLAY_NAME,
+        show_avatar=True,
+        show_reply=True,
+        jump_link=starboard_pb2.JUMP_LINK_MENTION,
+        post_style=starboard_pb2.POST_STYLE_COPY,
+        max_content=1000,
+        max_images=4,
+        max_embeds=4,
+    )
+    star = starboard_pb2.BoardEmoji(emoji=starboard_pb2.Emoji(unicode="⭐"), kind=starboard_pb2.EMOJI_KIND_UP)
+    return starboard_pb2.Config(settings=settings, emojis=[star])
+
+
+async def abort_with_reason[Request, Response](
+    context: grpc.aio.ServicerContext[Request, Response], code: grpc.StatusCode, reason: str
+) -> None:
+    status = status_pb2.Status(code=code.value[0], message="refused")
+    status.details.add().Pack(error_details_pb2.ErrorInfo(reason=reason, domain="hub.libre-bots"))
+    await context.abort(code, "refused", trailing_metadata=(("grpc-status-details-bin", status.SerializeToString()),))
+
+
+@asynccontextmanager
+async def serving(configs: FakeConfigService, guilds: FakeGuildService | None = None) -> AsyncGenerator[Hub]:
+    server = grpc.aio.server()
+    starboard_pb2_grpc.add_ConfigServiceServicer_to_server(configs, server)
+    if guilds is not None:
+        guilds_pb2_grpc.add_GuildServiceServicer_to_server(guilds, server)
+    port = server.add_insecure_port("127.0.0.1:0")
+    await server.start()
+    channel = grpc.aio.insecure_channel(f"127.0.0.1:{port}")
+    try:
+        yield Hub(
+            channel=channel,
+            version="test",
+            guilds=GuildServiceStub(channel),
+            privacy=PrivacyServiceStub(channel),
+            stats=StatsServiceStub(channel),
+        )
+    finally:
+        await channel.close()
+        await server.stop(0)

@@ -155,6 +155,15 @@ wheels = [
 ]
 
 [[package]]
+name = "emoji"
+version = "2.16.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/01/a25a9c13e2f8945d06b219e08e88a5dd8a504ad1a79f872f25d6814f498c/emoji-2.16.0.tar.gz", hash = "sha256:ff9e9b1c48389ef78ed1787e7693c555e84e6bb9bac16be1fd65e1616dbf80c8", size = 617905, upload-time = "2026-09-16T19:47:57.051Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/8a/75e3177f374877b19dd3112820b071836ad1100f9f58424630b4783519bc/emoji-2.16.0-py3-none-any.whl", hash = "sha256:c4230d80640def9071599ff56b1b5950fe13a2a94c0da98c5deab12431b24330", size = 610912, upload-time = "2026-09-16T19:47:55.507Z" },
+]
+
+[[package]]
 name = "fluent-runtime"
 version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -294,21 +303,21 @@ wheels = [
 
 [[package]]
 name = "librebots-hub"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "googleapis-common-protos" },
     { name = "grpcio" },
     { name = "protobuf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a4/cf/409d986c3aeb11ce31349ab151e54c531d11ce1814fc0ae581b41be9a0a7/librebots_hub-0.2.0.tar.gz", hash = "sha256:72b99e120a76b7a1430a2b420bbb0318f4e8b0dd6aacdfcbb670fcfe6b50f322", size = 47079, upload-time = "2026-11-30T15:56:07.823Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e8/53/be61fdc1463fdb9bef05eafa5413c328f5a37e6ae11e2e609f954a7d4ae7/librebots_hub-0.3.0.tar.gz", hash = "sha256:90f89a87cbdfc02c7d58aa01a1ed09c8060e68ab4833ab3563fb31d7d5c0fc63", size = 47123, upload-time = "2026-12-01T17:30:34.613Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/dc/6c4af44adbfae00ed0e25cdc8ab84ba1a8c2312cac1020ba920d2cf24676/librebots_hub-0.2.0-py3-none-any.whl", hash = "sha256:f511a8feea2762c51ba9b3c1bbb2f051c70a3abf267bc352751e12c4a86f448d", size = 46586, upload-time = "2026-11-30T15:56:06.812Z" },
+    { url = "https://files.pythonhosted.org/packages/27/04/ca3244f343fefd4de3a1fe55d8b376477c8fb497689185351e22eb5996ea/librebots_hub-0.3.0-py3-none-any.whl", hash = "sha256:de6cbe198ab35cb26fc8d2ff349cddebf69a10891da35eb68e36d160d682a762", size = 46662, upload-time = "2026-12-01T17:30:33.564Z" },
 ]
 
 [[package]]
 name = "librebots-kit"
-version = "0.3.0"
+version = "0.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fluent-runtime" },
@@ -318,9 +327,9 @@ dependencies = [
     { name = "librebots-hub" },
     { name = "msgspec" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e7/49/6387b3d7a1db9e5ce4b13fe44af4e07a3f457f3e17fd20bbe93aba9fa052/librebots_kit-0.3.0.tar.gz", hash = "sha256:a982157366af9f690d6dc74d99ef2d4ef9af23268761a5ceb6169ed7bd1b349a", size = 119601, upload-time = "2026-11-30T20:25:05.349Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c2/ce/516305113f8e54fe98f43f499cec853c616a325563293ef96cba5fc683f6/librebots_kit-0.4.1.tar.gz", hash = "sha256:ec057df6991c7f544ac4316dcbfba6e2a7455a373dee462556788a0cd4991969", size = 126156, upload-time = "2026-12-02T09:09:05.859Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6d/d1/e895a39e664ebbe423fe480dbbf562602c966f7f7035ccccacdeb7e690d1/librebots_kit-0.3.0-py3-none-any.whl", hash = "sha256:7bd404056771bd3e2a5e1a5e2f801f6ccf64d3e1dc3cdeb8956e2410bfdd2a6b", size = 26280, upload-time = "2026-11-30T20:25:04.324Z" },
+    { url = "https://files.pythonhosted.org/packages/66/af/02881a453d47999a5fa340aeb65a4caee234f690a5417fd0b8ecaf29544f/librebots_kit-0.4.1-py3-none-any.whl", hash = "sha256:ed219421916ddfd50c2660977cc9833de68449fb73c087f13a5c9ef4fa308a5b", size = 30271, upload-time = "2026-12-02T09:09:04.761Z" },
 ]
 
 [[package]]
@@ -328,6 +337,7 @@ name = "librebots-starboard"
 version = "0.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "emoji" },
     { name = "hikari" },
     { name = "hikari-lightbulb" },
     { name = "hikari-risa" },
@@ -346,11 +356,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "emoji", specifier = ">=2.16.0" },
     { name = "hikari", specifier = ">=2.7.0" },
     { name = "hikari-lightbulb", specifier = ">=3.2.7" },
     { name = "hikari-risa", specifier = ">=1.4.0" },
-    { name = "librebots-hub", specifier = ">=0.2.0" },
-    { name = "librebots-kit", specifier = ">=0.3.0" },
+    { name = "librebots-hub", specifier = ">=0.3.0" },
+    { name = "librebots-kit", specifier = ">=0.4.1" },
 ]
 
 [package.metadata.requires-dev]

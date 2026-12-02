@@ -3,7 +3,20 @@
 The starboard bot of Libre Bots. It is built with hikari, lightbulb and risa on top of
 [kit](https://github.com/libre-bots/kit), and keeps its data in the [hub](https://github.com/libre-bots/hub).
 
-So far the bot connects to the hub and offers `/info` and `/privacy`. Starboards themselves come next.
+So far the bot offers `/info` and `/privacy`, and `/settings` for members who may manage a server:
+
+- `/settings board`: the board channel, and whether the board is on
+- `/settings counting`: how many reactions bring a message to the board and take it off again, whether the
+  author's own reactions count, and whether messages from bots can come to the board
+- `/settings emojis`: the emojis that count for (`plus`) and against (`minus`) a message, at most 10 together
+- `/settings language`: the language the bot writes in on the server
+- `/settings reset`: switches the starboard off and deletes its settings
+
+Without options, `board`, `counting`, `emojis` and `language` show the current values. A panel that changes them with
+buttons comes next, then posting starred messages.
+
+In the board channel the bot needs View Channel, Send Messages, Read Message History, Add Reactions and Attach Files;
+`/settings board` names the ones it misses.
 
 ## Running it
 
