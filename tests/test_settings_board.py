@@ -31,7 +31,7 @@ CHOSEN_CHANNEL = hikari.CommandInteractionOption(
 ON = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=True, options=None)
 OFF = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=False, options=None)
 ALL_FIVE = "View Channel, Send Messages, Read Message History, Add Reactions, Attach Files"
-BOARD_CHANNEL = "### Channel\n<#200>"
+BOARD_CHANNEL = "### Channel"
 NO_BOARD_CHANNEL = "### Channel\nNo channel yet\n-# Choose one in the menu below."
 STATUS = "### Status"
 PERMISSIONS_HINT = "-# Give them to me in the channel's settings, or choose another channel."
@@ -199,7 +199,7 @@ async def test_board_page_warns_when_the_board_channel_is_gone(bot: SettingsBot,
 
     assert screen.texts == [
         BOARD_HEADER,
-        BOARD_CHANNEL,
+        "### Channel\n### <#200>",
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
         STATUS,
     ]
@@ -220,7 +220,7 @@ async def test_board_switches_off_when_the_board_channel_is_gone(bot: SettingsBo
     ]
     assert screen.texts == [
         BOARD_HEADER,
-        BOARD_CHANNEL,
+        "### Channel\n### <#200>",
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
         STATUS,
     ]

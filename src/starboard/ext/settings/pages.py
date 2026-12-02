@@ -152,19 +152,25 @@ def board_page(
     locale: hikari.Locale | str,
     accent: int,
     channels: ui.ChannelSelect,
+    channel_link: ui.LinkButton | None,
     switch: ui.Button,
     back: ui.Button,
 ) -> ui.Container:
     settings = config.settings
-    channel = f"<#{settings.channel_id}>"
-    if not settings.channel_id:
-        channel = (
-            f"{catalog.text(locale, 'starboard-board.no-channel')}\n-# {catalog.text(locale, 'starboard-board.choose')}"
+    label = catalog.text(locale, "starboard-board.channel")
+    channel: ui.ContainerChild = _labelled_value(label, f"### <#{settings.channel_id}>")
+    if channel_link is not None:
+        channel = ui.Section(ui.TextDisplay(f"### {label}"), accessory=channel_link)
+    elif not settings.channel_id:
+        no_channel, choose = (
+            catalog.text(locale, "starboard-board.no-channel"),
+            catalog.text(locale, "starboard-board.choose"),
         )
+        channel = _labelled_value(label, f"{no_channel}\n-# {choose}")
     return ui.Container(
         _area_header(Page.BOARD, catalog, icons, locale),
         ui.Separator(),
-        _labelled_value(catalog.text(locale, "starboard-board.channel"), channel),
+        channel,
         *([_missing_permissions_warning(settings.channel_id, missing, catalog, icons, locale)] if missing else []),
         ui.Row(channels),
         ui.Separator(divider=False),

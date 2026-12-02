@@ -295,7 +295,7 @@ async def test_board_channel_select_writes_only_the_channel(bot: SettingsBot, hu
         )
     ]
     screen = bot.updated_screen()
-    assert screen.texts == [BOARD_HEADER, "### Channel\n<#200>", "### Status"]
+    assert screen.texts == [BOARD_HEADER, "### Channel\n### <#200>", "### Status"]
     assert screen.switch("Status") == OFF_SWITCH
 
 
@@ -333,7 +333,7 @@ async def test_board_switches_on_and_off(bot: SettingsBot, hub: FakeHub) -> None
             settings=Settings(guild_id=GUILD, enabled=False), update_mask=FieldMask(paths=["enabled"])
         ),
     ]
-    assert switched_on.texts == [BOARD_HEADER, "### Channel\n<#200>", "### Status"]
+    assert switched_on.texts == [BOARD_HEADER, "### Channel", "### Status"]
     assert board.switch("Status") == OFF_SWITCH
     assert switched_on.switch("Status") == ON_SWITCH
     assert bot.updated_screen().switch("Status") == OFF_SWITCH

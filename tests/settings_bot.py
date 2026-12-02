@@ -182,6 +182,7 @@ class SettingsBot:
         self.cache.get_roles_view_for_guild.return_value = self.roles
         self.channel = create_autospec(hikari.GuildTextChannel, instance=True)
         self.channel.id = CHANNEL
+        self.channel.name = "starboard"
         self.channel.permission_overwrites = {}
         self.cache.get_guild_channel.return_value = self.channel
         self.member = create_autospec(hikari.Member, instance=True)

@@ -48,6 +48,7 @@ class Panel(risa.View):
     missing: risa.Prop[tuple[hikari.Permissions, ...]] = ()
     language: risa.Prop[str] = "en-US"
     avatar: risa.Prop[str | None] = None
+    channel_name: risa.Prop[str] = ""
     catalog: risa.Prop[Catalog | None] = None
     icons: risa.Prop[ApplicationEmojis | None] = None
     accent: risa.Prop[int] = 0
@@ -77,6 +78,8 @@ class Panel(risa.View):
         if channel_id := self.config.settings.channel_id:
             guild_id = hikari.Snowflake(self.guild_id)
             self.missing = tuple(await missing_board_permissions(bot, guild_id, hikari.Snowflake(channel_id)))
+            cached = bot.cache.get_guild_channel(channel_id)
+            self.channel_name = cached.name or "" if isinstance(cached, hikari.GuildChannel) else ""
 
     def render(self) -> ui.Layout:
         catalog, icons, config, locale, accent = self.catalog, self.icons, self.config, self.locale, self.accent
@@ -111,8 +114,16 @@ class Panel(risa.View):
                     channel_types=[hikari.ChannelType.GUILD_TEXT, hikari.ChannelType.GUILD_NEWS],
                     placeholder=catalog.text(locale, "starboard-panel.channel"),
                 )
+                channel_link = None
+                if settings.channel_id and self.channel_name:
+                    channel_link = ui.LinkButton(
+                        f"https://discord.com/channels/{self.guild_id}/{settings.channel_id}",
+                        label=f"#{self.channel_name}",
+                    )
                 switch = _switch_button(self.switch_board, settings.enabled, catalog, icons, locale)
-                return board_page(config, self.missing, catalog, icons, locale, accent, channels, switch, back)
+                return board_page(
+                    config, self.missing, catalog, icons, locale, accent, channels, channel_link, switch, back
+                )
             case Page.COUNTING:
                 numbers = ui.Button(
                     self.open_counting_modal,
@@ -178,6 +189,8 @@ class Panel(risa.View):
         changed = Settings(guild_id=self.guild_id, channel_id=channel_id)
         self.config = await update_settings(configs, reporter, bot, changed, ["channel_id"])
         self.missing = ()
+        picked = ctx.interaction.resolved.channels.get(channel_id) if ctx.interaction.resolved else None
+        self.channel_name = picked.name or "" if isinstance(picked, hikari.PartialChannel) else ""
         await ctx.rerender()
 
     @risa.handler
