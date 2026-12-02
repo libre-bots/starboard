@@ -76,10 +76,12 @@ reviews:
         names or tokens.
     - path: "tests/**"
       instructions: >-
-        Tests never reach Discord or a running hub. Where a test needs either, it uses create_autospec mocks of
-        hikari's and kit's types; hikari objects that open no connection, such as a GatewayBot that is never
-        started, may be real. Flag sleeps used for synchronisation and tests that only assert that a call did
-        not raise.
+        Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's
+        and kit's types; hikari objects that open no connection, such as a GatewayBot that is never started, may be
+        real. The hub is stood in for by the fakes in tests/hub_fakes.py, served in-process over gRPC on
+        localhost, so the real hub client and its error handling run; do not ask to replace them with mocks. Flag
+        sleeps used for synchronisation and tests that only assert that a call did not raise; a poll bounded by a
+        timeout is fine where the code under test offers nothing to await, such as the config cache.
     - path: "Dockerfile"
       instructions: >-
         The final stage runs as the non-root user bot and holds only the virtual environment. Dependencies come from
