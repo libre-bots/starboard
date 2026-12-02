@@ -48,6 +48,8 @@ async def _route_reset_clicks(_: hikari.StartedEvent, views: risa.Client = light
 async def _answer_refused_setting(
     exc: lightbulb.exceptions.ExecutionPipelineFailedException, catalog: Catalog = lightbulb.di.INJECTED
 ) -> bool:
+    if exc.context.command_data.qualified_name.partition(" ")[0] != settings.name:
+        return False
     key = next(
         (
             _REFUSED_SETTINGS[cause.reason]
