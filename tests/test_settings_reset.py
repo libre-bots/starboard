@@ -16,7 +16,7 @@ async def test_reset_asks_for_the_server_name_before_it_deletes(bot: SettingsBot
     assert question.texts[0] == "### Reset the starboard?"
     assert question.texts[2] == "This can't be undone. Posts already on the board stay."
     assert question.accent == 0xE24B4A
-    assert (modal.title, modal.field["placeholder"]) == ("Reset the starboard", "Starboard Test")
+    assert (modal.title, modal.fields[0]["placeholder"]) == ("Reset the starboard", "Starboard Test")
     assert configs.resets == [ResetSettingsRequest(guild_id=GUILD)]
     deferred = submitted.create_initial_response.await_args
     assert deferred is not None

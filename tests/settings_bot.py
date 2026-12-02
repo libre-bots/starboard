@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
+from itertools import count
 from pathlib import Path
 from typing import Any
 from unittest.mock import NonCallableMagicMock, create_autospec
@@ -18,6 +19,7 @@ import starboard
 GUILD = hikari.Snowflake(100)
 CHANNEL = hikari.Snowflake(200)
 ME = hikari.Snowflake(300)
+PANEL_MESSAGE = hikari.Snowflake(700)
 STARBOARD = BotInfo(
     name="LibreStarboard",
     hub_name="starboard",
@@ -39,15 +41,22 @@ type FakeHub = tuple[FakeConfigService, FakeGuildService, Hub]
 class Screen:
     def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
         (container,) = components
-        payload, _ = container.build()
-        self.accent = payload.get("accent_color")
+        self.payload, _ = container.build()
+        self.accent = self.payload.get("accent_color")
         self.texts: list[str] = []
         self.buttons: dict[str, dict[str, Any]] = {}
-        for child in payload["components"]:
+        self.selects: dict[str, dict[str, Any]] = {}
+        self.rows: list[list[str]] = []
+        for child in self.payload["components"]:
             if child["type"] == hikari.ComponentType.TEXT_DISPLAY:
                 self.texts.append(child["content"])
             elif child["type"] == hikari.ComponentType.ACTION_ROW:
-                self.buttons.update({button["label"]: button for button in child["components"]})
+                self.rows.append([item.get("label") or item["placeholder"] for item in child["components"]])
+                for item in child["components"]:
+                    if item["type"] == hikari.ComponentType.BUTTON:
+                        self.buttons[item["label"]] = item
+                    else:
+                        self.selects[item["placeholder"]] = item
 
 
 class Modal:
@@ -55,9 +64,11 @@ class Modal:
         call = interaction.create_modal_response.await_args
         assert call is not None
         self.title, self.custom_id = call.args[:2]
-        (row,) = call.kwargs["components"]
-        payload, _ = row.build()
-        (self.field,) = payload["components"]
+        self.fields: list[dict[str, Any]] = []
+        for row in call.kwargs["components"]:
+            payload, _ = row.build()
+            (field,) = payload["components"]
+            self.fields.append(field)
 
 
 def role(role_id: hikari.Snowflake, permissions: hikari.Permissions) -> hikari.Role:
@@ -67,14 +78,23 @@ def role(role_id: hikari.Snowflake, permissions: hikari.Permissions) -> hikari.R
     return found
 
 
+def numbered(payload: Mapping[str, Any], ids: Iterator[int]) -> dict[str, Any]:
+    # Discord numbers every component of a message it sends, and hikari reads those numbers.
+    found = {**payload, "id": next(ids)}
+    if "components" in payload:
+        found["components"] = [numbered(child, ids) for child in payload["components"]]
+    return found
+
+
 class SettingsBot:
     def __init__(self, hub: Hub) -> None:
         self.catalog = Catalog.load(LOCALES, Path(starboard.__file__).parent / "locales")
         app = create_autospec(hikari.GatewayBot, instance=True)
         app.rest = self.rest = create_autospec(hikari.api.RESTClient, instance=True)
         app.cache = self.cache = create_autospec(hikari.api.Cache, instance=True)
+        self.entities = hikari.impl.EntityFactoryImpl(app)
         app.event_manager = self.events = hikari.impl.EventManagerImpl(
-            hikari.impl.EntityFactoryImpl(app), hikari.impl.EventFactoryImpl(app), hikari.Intents.NONE
+            self.entities, hikari.impl.EventFactoryImpl(app), hikari.Intents.NONE
         )
         me = create_autospec(hikari.OwnUser, instance=True)
         me.id = ME
@@ -126,12 +146,17 @@ class SettingsBot:
             assert answer.kwargs["flags"] == hikari.MessageFlag.EPHEMERAL
         return Screen(answer.kwargs["components"])
 
-    async def click(self, screen: Screen, label: str) -> NonCallableMagicMock:
+    async def click(
+        self, screen: Screen, name: str, *values: str, locale: hikari.Locale = hikari.Locale.EN_US
+    ) -> NonCallableMagicMock:
+        """Click the button labelled `name`, or pick `values` in the select menu with that placeholder."""
         interaction = create_autospec(hikari.ComponentInteraction, instance=True)
-        interaction.custom_id = screen.buttons[label]["custom_id"]
+        interaction.custom_id = (screen.buttons.get(name) or screen.selects[name])["custom_id"]
+        interaction.values = values
+        interaction.message = self.message_showing(screen)
         interaction.guild_id = GUILD
         interaction.get_guild.return_value = self.guild
-        interaction.locale = hikari.Locale.EN_US
+        interaction.locale = locale
         self.rest.create_interaction_response.reset_mock()
         shard = create_autospec(hikari.api.GatewayShard, instance=True)
         await self.events.dispatch(
@@ -145,23 +170,61 @@ class SettingsBot:
         assert call.args[2] == hikari.ResponseType.MESSAGE_UPDATE
         return Screen(call.kwargs["components"])
 
-    async def submit(self, modal: Modal, typed: str) -> NonCallableMagicMock:
+    def replied_screen(self) -> Screen:
+        call = self.rest.create_interaction_response.await_args
+        assert call is not None
+        assert call.args[2] == hikari.ResponseType.MESSAGE_CREATE
+        assert call.kwargs["flags"] == hikari.MessageFlag.EPHEMERAL
+        return Screen(call.kwargs["components"])
+
+    async def submit(
+        self, modal: Modal, *typed: str, locale: hikari.Locale = hikari.Locale.EN_US
+    ) -> NonCallableMagicMock:
         interaction = create_autospec(hikari.ModalInteraction, instance=True)
         interaction.custom_id = modal.custom_id
-        text_input = hikari.TextInputComponent(
-            type=hikari.ComponentType.TEXT_INPUT, id=2, custom_id=modal.field["custom_id"], value=typed
-        )
         interaction.components = [
-            hikari.ModalActionRowComponent(type=hikari.ComponentType.ACTION_ROW, id=1, components=[text_input])
+            hikari.ModalActionRowComponent(
+                type=hikari.ComponentType.ACTION_ROW,
+                id=index * 2 + 1,
+                components=[
+                    hikari.TextInputComponent(
+                        type=hikari.ComponentType.TEXT_INPUT,
+                        id=index * 2 + 2,
+                        custom_id=field["custom_id"],
+                        value=value,
+                    )
+                ],
+            )
+            for index, (field, value) in enumerate(zip(modal.fields, typed, strict=True))
         ]
         interaction.guild_id = GUILD
         interaction.get_guild.return_value = self.guild
-        interaction.locale = hikari.Locale.EN_US
+        interaction.locale = locale
         shard = create_autospec(hikari.api.GatewayShard, instance=True)
         await self.events.dispatch(
             hikari.ModalInteractionCreateEvent(shard=shard, interaction=interaction), return_tasks=True
         )
         return interaction
+
+    def message_showing(self, screen: Screen) -> hikari.Message:
+        author = {"id": str(ME), "username": "LibreStarboard", "discriminator": "0", "avatar": None}
+        return self.entities.deserialize_message(
+            {
+                "id": str(PANEL_MESSAGE),
+                "channel_id": str(CHANNEL),
+                "author": author,
+                "content": "",
+                "timestamp": "2026-12-02T12:00:00+00:00",
+                "edited_timestamp": None,
+                "tts": False,
+                "attachments": [],
+                "embeds": [],
+                "pinned": False,
+                "type": hikari.MessageType.DEFAULT,
+                "flags": hikari.MessageFlag.EPHEMERAL | hikari.MessageFlag.IS_COMPONENTS_V2,
+                "components": [numbered(screen.payload, count(1))],
+            }
+        )
 
     def interaction(
         self, subcommand: str, options: list[hikari.CommandInteractionOption], locale: hikari.Locale
@@ -183,6 +246,14 @@ class SettingsBot:
         return interaction
 
 
+async def started_bot(hub: Hub) -> SettingsBot:
+    settings_bot = SettingsBot(hub)
+    await settings_bot.client.load_extensions("starboard.ext.settings")
+    await settings_bot.client.start()
+    await settings_bot.events.dispatch(hikari.StartedEvent(app=settings_bot.app), return_tasks=True)
+    return settings_bot
+
+
 @pytest.fixture
 async def hub() -> AsyncGenerator[FakeHub]:
     configs, guilds = FakeConfigService(), FakeGuildService()
@@ -192,10 +263,7 @@ async def hub() -> AsyncGenerator[FakeHub]:
 
 @pytest.fixture
 async def bot(hub: FakeHub) -> AsyncGenerator[SettingsBot]:
-    settings_bot = SettingsBot(hub[2])
-    await settings_bot.client.load_extensions("starboard.ext.settings")
-    await settings_bot.client.start()
-    await settings_bot.events.dispatch(hikari.StartedEvent(app=settings_bot.app), return_tasks=True)
+    settings_bot = await started_bot(hub[2])
     yield settings_bot
     # Unloading drops the module, and importing it again would register its risa view a second time.
     await settings_bot.client.stop()
