@@ -47,6 +47,8 @@ services:
     depends_on:
       hub:
         condition: service_healthy
+      setup:
+        condition: service_completed_successfully
 
 secrets:
   discord_token:
