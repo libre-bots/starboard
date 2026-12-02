@@ -28,6 +28,9 @@ privacy-category-starboard-post-deletions = { $count ->
 starboard-cmd-settings =
     .name = settings
     .description = Change how the starboard works on this server
+starboard-cmd-overview =
+    .name = overview
+    .description = Open the settings panel with all settings at a glance
 starboard-cmd-board =
     .name = board
     .description = Show or change the board channel and switch the board on or off
@@ -80,6 +83,7 @@ starboard-board =
     .missing = I'm missing these permissions in { $channel }: { $permissions }
 starboard-board-no-channel = The board needs a channel before it can switch on. Choose one with the channel option.
     .title = No board channel
+    .panel = The board needs a channel before it can switch on. Choose one in the channel menu first.
 starboard-board-permissions = In { $channel } I still need these permissions: { $permissions }.
     .title = Missing permissions
 
@@ -94,6 +98,8 @@ starboard-counting =
     .no-bot-messages = Bot messages on the board: no
 starboard-counting-remove-at = 'Post removed at' is { $remove_at }, but it must be below the reactions needed ({ $required }). Lower remove-at or raise the reactions needed.
     .title = Numbers don't fit
+starboard-counting-not-a-number = I can't read { $value } as a number. Type a whole number, such as 3.
+    .title = Not a number
 
 starboard-emojis =
     .title = Emojis
@@ -109,6 +115,46 @@ starboard-emojis-twice = { $emoji } comes up twice. Give each emoji once, in plu
     .title = Emoji given twice
 starboard-emojis-too-many = That's { $count } emojis, but the board takes at most 10, plus and minus together. Choose fewer.
     .title = Too many emojis
+
+starboard-language =
+    .title = Language
+    .current = Language: { $language }
+    .use = I use it for messages everyone on the server can see.
+
+starboard-overview =
+    .title = Starboard settings
+    .board-on = Board: { $channel }, on
+    .board-off = Board: { $channel }, off
+    .no-channel = no channel
+    .counting = Counting: { $required } needed, removed at { $remove_at }
+    .emojis = Emojis: plus { $plus }, minus { $minus }
+    .choose = Choose a setting
+
+starboard-panel =
+    .back = Back to overview
+    .channel = Choose the board channel
+    .switch-on = Switch on
+    .switch-off = Switch off
+    .numbers = Change numbers
+    .count-own = Count own reactions
+    .ignore-own = Ignore own reactions
+    .allow-bots = Allow bot messages
+    .ignore-bots = Ignore bot messages
+    .emojis = Change emojis
+    .language = Choose a language
+
+starboard-counting-modal =
+    .title = Change numbers
+    .required = Reactions needed
+    .required-hint = 1 to 1000
+    .remove-at = Post removed at
+    .remove-at-hint = Empty: one below the reactions needed
+starboard-emojis-modal =
+    .title = Change emojis
+    .plus = Plus (count for a message)
+    .plus-hint = For example ⭐ 👍
+    .minus = Minus (count against a message)
+    .minus-hint = Empty or - for none
 
 starboard-reset = This switches the starboard off and deletes its settings: the board channel, the emojis and how many reactions a message needs.
     .title = Reset the starboard?

@@ -7,7 +7,7 @@ import emoji
 import hikari
 from librebots.starboard.v1.starboard_pb2 import Emoji
 
-__all__ = ["BOARD_PERMISSIONS", "missing_board_permissions", "parse_emojis"]
+__all__ = ["BOARD_PERMISSIONS", "TYPED_EMOJIS_LIMIT", "missing_board_permissions", "parse_emojis"]
 
 BOARD_PERMISSIONS = {
     hikari.Permissions.VIEW_CHANNEL: "starboard-permission-view-channel",
@@ -16,6 +16,8 @@ BOARD_PERMISSIONS = {
     hikari.Permissions.ADD_REACTIONS: "starboard-permission-add-reactions",
     hikari.Permissions.ATTACH_FILES: "starboard-permission-attach-files",
 }
+# Fits ten animated custom emojis with 32-character names, spaced.
+TYPED_EMOJIS_LIMIT = 600
 
 # A custom emoji, or a run of other characters up to the next space or custom emoji.
 _EMOJI_PIECES = re.compile(r"<a?:\w+:(?P<custom_id>\d+)>|(?:(?!<a?:\w+:\d+>)\S)+")

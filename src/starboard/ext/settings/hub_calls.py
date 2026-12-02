@@ -5,7 +5,7 @@ from collections.abc import Awaitable, Callable, Sequence
 
 import hikari
 from google.protobuf.field_mask_pb2 import FieldMask
-from librebots.kit import GuildReporter, HubRequestError, call_hub
+from librebots.kit import GuildLanguages, GuildReporter, HubRequestError, call_hub
 from librebots.starboard.v1.starboard_pb2 import (
     BoardEmoji,
     Config,
@@ -16,7 +16,7 @@ from librebots.starboard.v1.starboard_pb2 import (
 )
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 
-__all__ = ["get_config", "set_emojis", "update_settings"]
+__all__ = ["get_config", "set_emojis", "set_language", "update_settings"]
 
 _LOGGER = logging.getLogger(__name__)
 _HUB_TIMEOUT = 10
@@ -62,6 +62,14 @@ async def set_emojis(
         reporter, bot, guild_id, "SetEmojis", lambda: configs.SetEmojis(request, timeout=_HUB_TIMEOUT)
     )
     return response.config
+
+
+async def set_language(
+    languages: GuildLanguages, reporter: GuildReporter, bot: hikari.GatewayBot, guild_id: int, locale: str
+) -> None:
+    await _call_reporting_an_unknown_guild(
+        reporter, bot, guild_id, "UpdateGuildSettings", lambda: languages.set_locale(guild_id, locale)
+    )
 
 
 async def _call_reporting_an_unknown_guild[T](

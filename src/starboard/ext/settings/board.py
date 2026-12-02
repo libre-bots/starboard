@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import hikari
 import lightbulb
-from librebots.kit import BotInfo, Catalog, GuildReporter
+import risa
+from librebots.kit import Catalog, GuildReporter
 from librebots.starboard.v1.starboard_pb2 import Settings
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
 
-from starboard.ext.settings.checks import BOARD_PERMISSIONS, missing_board_permissions
+from starboard.ext.settings.checks import missing_board_permissions
 from starboard.ext.settings.group import settings
 from starboard.ext.settings.hub_calls import get_config, update_settings
-from starboard.ext.settings.pages import board_page, refusal
+from starboard.ext.settings.pages import permissions_refusal, refusal
+from starboard.ext.settings.panel import Page, Panel
 
 __all__: list[str] = []
 
@@ -41,7 +43,7 @@ class _Board(
         configs: ConfigServiceStub = lightbulb.di.INJECTED,
         reporter: GuildReporter = lightbulb.di.INJECTED,
         catalog: Catalog = lightbulb.di.INJECTED,
-        info: BotInfo = lightbulb.di.INJECTED,
+        views: risa.Client = lightbulb.di.INJECTED,
     ) -> None:
         guild_id = ctx.guild_id
         if guild_id is None:
@@ -59,30 +61,22 @@ class _Board(
             changed.enabled = self.active
             paths.append("enabled")
 
-        if not paths:
-            config = await get_config(configs, reporter, bot, guild_id)
-        else:
-            if self.channel is not None or self.active:
-                channel_id = changed.channel_id
-                if self.channel is None:
-                    channel_id = (await get_config(configs, reporter, bot, guild_id)).settings.channel_id
-                if not channel_id:
-                    text = catalog.text(locale, "starboard-board-no-channel")
-                    layout = refusal(catalog, locale, "starboard-board-no-channel", text)
-                    await ctx.respond(**ui.render(layout), ephemeral=True)
-                    return
-                missing = await missing_board_permissions(bot, guild_id, hikari.Snowflake(channel_id))
-                if missing:
-                    names = ", ".join(catalog.text(locale, BOARD_PERMISSIONS[permission]) for permission in missing)
-                    text = catalog.text(
-                        locale, "starboard-board-permissions", channel=f"<#{channel_id}>", permissions=names
-                    )
-                    layout = refusal(catalog, locale, "starboard-board-permissions", text)
-                    await ctx.respond(**ui.render(layout), ephemeral=True)
-                    return
-            config = await update_settings(configs, reporter, bot, changed, paths)
+        if self.channel is not None or self.active:
+            channel_id = changed.channel_id
+            if self.channel is None:
+                channel_id = (await get_config(configs, reporter, bot, guild_id)).settings.channel_id
+            if not channel_id:
+                text = catalog.text(locale, "starboard-board-no-channel")
+                layout = refusal(catalog, locale, "starboard-board-no-channel", text)
+                await ctx.respond(**ui.render(layout), ephemeral=True)
+                return
+            missing = await missing_board_permissions(bot, guild_id, hikari.Snowflake(channel_id))
+            if missing:
+                layout = permissions_refusal(channel_id, missing, catalog, locale)
+                await ctx.respond(**ui.render(layout), ephemeral=True)
+                return
+        if paths:
+            await update_settings(configs, reporter, bot, changed, paths)
 
-        stored = config.settings.channel_id
-        missing = await missing_board_permissions(bot, guild_id, hikari.Snowflake(stored)) if stored else []
-        layout = board_page(config, missing, catalog, locale, info.accent_color)
-        await ctx.respond(**ui.render(layout), ephemeral=True)
+        panel = Panel(page=Page.BOARD, guild_id=guild_id, locale=str(locale))
+        await ctx.respond(**await views.build(panel), ephemeral=True)

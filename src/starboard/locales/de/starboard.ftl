@@ -28,6 +28,9 @@ privacy-category-starboard-post-deletions = { $count ->
 starboard-cmd-settings =
     .name = einstellungen
     .description = Stelle ein, wie das Starboard auf diesem Server arbeitet
+starboard-cmd-overview =
+    .name = übersicht
+    .description = Öffne das Einstellungs-Panel mit allen Einstellungen auf einen Blick
 starboard-cmd-board =
     .name = board
     .description = Zeige oder ändere den Board-Kanal und schalte das Board an oder aus
@@ -80,6 +83,7 @@ starboard-board =
     .missing = Mir fehlen diese Rechte in { $channel }: { $permissions }
 starboard-board-no-channel = Das Board braucht einen Kanal, bevor es angehen kann. Wähle einen mit der Option kanal.
     .title = Kein Board-Kanal
+    .panel = Das Board braucht einen Kanal, bevor es angehen kann. Wähle zuerst einen im Kanal-Menü.
 starboard-board-permissions = In { $channel } fehlen mir noch diese Rechte: { $permissions }.
     .title = Fehlende Rechte
 
@@ -94,6 +98,8 @@ starboard-counting =
     .no-bot-messages = Bot-Nachrichten auf dem Board: nein
 starboard-counting-remove-at = „Post entfernt bei“ ist { $remove_at }, muss aber unter den nötigen Reaktionen ({ $required }) liegen. Senke entfernen-ab oder erhöhe anzahl.
     .title = Zahlen passen nicht zusammen
+starboard-counting-not-a-number = { $value } kann ich nicht als Zahl lesen. Gib eine ganze Zahl ein, zum Beispiel 3.
+    .title = Keine Zahl
 
 starboard-emojis =
     .title = Emojis
@@ -109,6 +115,46 @@ starboard-emojis-twice = { $emoji } kommt zweimal vor. Gib jedes Emoji nur einma
     .title = Emoji doppelt
 starboard-emojis-too-many = Das sind { $count } Emojis, das Board nimmt aber höchstens 10, plus und minus zusammen. Wähle weniger.
     .title = Zu viele Emojis
+
+starboard-language =
+    .title = Sprache
+    .current = Sprache: { $language }
+    .use = Ich nutze sie für Nachrichten, die alle auf dem Server sehen.
+
+starboard-overview =
+    .title = Starboard-Einstellungen
+    .board-on = Board: { $channel }, an
+    .board-off = Board: { $channel }, aus
+    .no-channel = kein Kanal
+    .counting = Zählen: { $required } nötig, entfernt bei { $remove_at }
+    .emojis = Emojis: plus { $plus }, minus { $minus }
+    .choose = Einstellung wählen
+
+starboard-panel =
+    .back = Zurück zur Übersicht
+    .channel = Board-Kanal wählen
+    .switch-on = Einschalten
+    .switch-off = Ausschalten
+    .numbers = Zahlen ändern
+    .count-own = Eigene Reaktionen zählen
+    .ignore-own = Eigene Reaktionen ignorieren
+    .allow-bots = Bot-Nachrichten zulassen
+    .ignore-bots = Bot-Nachrichten ignorieren
+    .emojis = Emojis ändern
+    .language = Sprache wählen
+
+starboard-counting-modal =
+    .title = Zahlen ändern
+    .required = Nötige Reaktionen
+    .required-hint = 1 bis 1000
+    .remove-at = Post entfernt bei
+    .remove-at-hint = Leer: eins unter den nötigen Reaktionen
+starboard-emojis-modal =
+    .title = Emojis ändern
+    .plus = Plus (zählen für eine Nachricht)
+    .plus-hint = Zum Beispiel ⭐ 👍
+    .minus = Minus (zählen gegen eine Nachricht)
+    .minus-hint = Leer oder - für keine
 
 starboard-reset = Damit schaltest du das Starboard aus und löschst seine Einstellungen: den Board-Kanal, die Emojis und wie viele Reaktionen eine Nachricht braucht.
     .title = Starboard zurücksetzen?

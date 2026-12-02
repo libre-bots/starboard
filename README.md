@@ -5,6 +5,7 @@ The starboard bot of Libre Bots. It is built with hikari, lightbulb and risa on 
 
 So far the bot offers `/info` and `/privacy`, and `/settings` for members who may manage a server:
 
+- `/settings overview`: the settings panel, opened on its overview of every area
 - `/settings board`: the board channel, and whether the board is on
 - `/settings counting`: how many reactions bring a message to the board and take it off again, whether the
   author's own reactions count, and whether messages from bots can come to the board
@@ -12,8 +13,10 @@ So far the bot offers `/info` and `/privacy`, and `/settings` for members who ma
 - `/settings language`: the language the bot writes in on the server
 - `/settings reset`: switches the starboard off and deletes its settings
 
-Without options, `board`, `counting`, `emojis` and `language` show the current values. A panel that changes them with
-buttons comes next, then posting starred messages.
+`overview`, `board`, `counting` and `emojis` open the settings panel, visible only to the one who used the command:
+an overview, and a page per area with menus and buttons that change its values at once. With options, `board`,
+`counting` and `emojis` change what the options name first and open the panel on their page. Without options,
+`language` shows the current language. Posting starred messages comes next.
 
 In the board channel the bot needs View Channel, Send Messages, Read Message History, Add Reactions and Attach Files;
 `/settings board` names the ones it misses.
