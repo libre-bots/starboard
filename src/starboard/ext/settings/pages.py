@@ -251,7 +251,6 @@ def emojis_page(
 
 
 def language_page(
-    language: str,
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
@@ -259,11 +258,10 @@ def language_page(
     languages: ui.TextSelect,
     back: ui.Button,
 ) -> ui.Container:
-    flag, name = catalog.text(language, "starboard-language.flag"), catalog.text(language, "kit-language-name")
     return ui.Container(
         _area_header(Page.LANGUAGE, catalog, icons, locale),
         ui.Separator(),
-        _labelled_value(catalog.text(locale, "starboard-language.current"), f"{flag} {name}"),
+        ui.TextDisplay(f"### {catalog.text(locale, 'starboard-language.current')}"),
         ui.Row(languages),
         ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-language.panel')}"),
         ui.Separator(),

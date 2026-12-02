@@ -645,7 +645,7 @@ async def test_language_select_marks_the_stored_language(bot: SettingsBot, hub: 
     screen = bot.updated_screen()
     assert screen.texts == [
         LANGUAGE_HEADER,
-        "### Server language\n🇩🇪 Deutsch",
+        "### Server language",
         "-# This panel stays in your own Discord language.",
     ]
     options = screen.selects["Choose a language"]["options"]
@@ -665,7 +665,7 @@ async def test_language_select_writes_the_locale_and_the_next_page_speaks_it(bot
 
     assert guilds.locales[GUILD] == "de"
     language = bot.updated_screen()
-    assert language.texts[1] == "### Server language\n🇩🇪 Deutsch"
+    assert language.texts[1] == "### Server language"
     assert [option["default"] for option in language.selects["Choose a language"]["options"]] == [True, False]
     await bot.click(language, "Back to overview")
     assert bot.updated_screen().texts[-1] == f"### {LANGUAGE_ICON} Language\n🇩🇪 Deutsch"
@@ -685,7 +685,8 @@ async def test_language_select_reports_an_unknown_guild_and_tries_again(bot: Set
 
     bot.reporter.joined.assert_awaited_once_with(GUILD, preferred_locale="de", member_count=12)
     assert guilds.locales[GUILD] == "en-US"
-    assert bot.updated_screen().texts[1] == "### Server language\n🇺🇸 English"
+    options = bot.updated_screen().selects["Choose a language"]["options"]
+    assert [option["default"] for option in options] == [False, True]
 
 
 async def test_a_panel_from_before_a_restart_still_answers(bot: SettingsBot, hub: FakeHub) -> None:

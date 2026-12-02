@@ -75,7 +75,7 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Language",
             [
                 "# Language\n-# The language I use for messages everyone on the server can see.",
-                "### Server language\n🇺🇸 English",
+                "### Server language",
                 "-# This panel stays in your own Discord language.",
             ],
             ["Back to overview"],

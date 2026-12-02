@@ -158,7 +158,7 @@ class Panel(risa.View):
                     ),
                     placeholder=catalog.text(locale, "starboard-panel.language"),
                 )
-                return language_page(self.language, catalog, icons, locale, accent, languages, back)
+                return language_page(catalog, icons, locale, accent, languages, back)
 
     @risa.handler
     async def open_area(self, ctx: risa.ComponentContext, page: Page) -> None:
