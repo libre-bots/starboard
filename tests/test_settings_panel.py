@@ -250,7 +250,7 @@ async def test_navigation_shows_what_changed_elsewhere(bot: SettingsBot, hub: Fa
 
     await bot.click(overview, f"{COUNTING_ICON} Counting")
 
-    assert bot.updated_screen().texts[1] == "### Reactions needed\n7"
+    assert bot.updated_screen().texts[1] == "### Reactions needed\n```py\n7\n```"
 
 
 @pytest.mark.parametrize(
@@ -458,7 +458,11 @@ async def test_counting_modal_writes_both_numbers(bot: SettingsBot, hub: FakeHub
             update_mask=FieldMask(paths=["required", "remove_at"]),
         )
     ]
-    assert redrawn(submitted).texts[:3] == [COUNTING_HEADER, "### Reactions needed\n6", "### Post removed at\n4"]
+    assert redrawn(submitted).texts[:3] == [
+        COUNTING_HEADER,
+        "### Reactions needed\n```py\n6\n```",
+        "### Post removed at\n```py\n4\n```",
+    ]
 
 
 async def test_counting_modal_clears_remove_at_when_empty(bot: SettingsBot, hub: FakeHub) -> None:
@@ -474,7 +478,7 @@ async def test_counting_modal_clears_remove_at_when_empty(bot: SettingsBot, hub:
         )
     ]
     assert not configs.configs[GUILD].settings.HasField("remove_at")
-    assert redrawn(submitted).texts[2] == f"### Post removed at\n4\n{REMOVE_AT_DEFAULT}"
+    assert redrawn(submitted).texts[2] == f"### Post removed at\n```py\n4\n```\n{REMOVE_AT_DEFAULT}"
 
 
 @pytest.mark.parametrize(
@@ -739,8 +743,8 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
     assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"
     assert counting.texts == [
         f"# {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
-        "### Nötige Reaktionen\n4",
-        "### Post entfernt bei\n1",
+        "### Nötige Reaktionen\n```py\n4\n```",
+        "### Post entfernt bei\n```py\n1\n```",
         "### Eigene Reaktionen zählen",
         "### Bot-Nachrichten zulassen",
     ]

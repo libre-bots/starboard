@@ -20,8 +20,8 @@ from settings_bot import (
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
 DEFAULT_PAGE = [
     COUNTING_HEADER,
-    "### Reactions needed\n3",
-    f"### Post removed at\n2\n{REMOVE_AT_DEFAULT}",
+    "### Reactions needed\n```py\n3\n```",
+    f"### Post removed at\n```py\n2\n```\n{REMOVE_AT_DEFAULT}",
     "### Count own reactions",
     "### Allow bot messages",
 ]
@@ -54,8 +54,8 @@ async def test_counting_page_speaks_the_callers_language(bot: SettingsBot, hub: 
 
     assert screen.texts == [
         f"# {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
-        "### Nötige Reaktionen\n4",
-        "### Post entfernt bei\n1",
+        "### Nötige Reaktionen\n```py\n4\n```",
+        "### Post entfernt bei\n```py\n1\n```",
         "### Eigene Reaktionen zählen",
         "### Bot-Nachrichten zulassen",
     ]
@@ -75,8 +75,8 @@ async def test_counting_sets_the_reactions_needed(bot: SettingsBot, hub: FakeHub
         )
     ]
     assert screen.texts[1:3] == [
-        f"### Reactions needed\n{required}",
-        f"### Post removed at\n{removed}\n{REMOVE_AT_DEFAULT}",
+        f"### Reactions needed\n```py\n{required}\n```",
+        f"### Post removed at\n```py\n{removed}\n```\n{REMOVE_AT_DEFAULT}",
     ]
 
 
@@ -87,19 +87,19 @@ async def test_counting_sets_the_reactions_needed(bot: SettingsBot, hub: FakeHub
             [option("remove-at", 1)],
             Settings(guild_id=GUILD, remove_at=1),
             ["remove_at"],
-            ["### Reactions needed\n3", "### Post removed at\n1"],
+            ["### Reactions needed\n```py\n3\n```", "### Post removed at\n```py\n1\n```"],
         ),
         (
             [option("remove-at", 0)],
             Settings(guild_id=GUILD, remove_at=0),
             ["remove_at"],
-            ["### Reactions needed\n3", "### Post removed at\n0"],
+            ["### Reactions needed\n```py\n3\n```", "### Post removed at\n```py\n0\n```"],
         ),
         (
             [option("required", 8), option("remove-at", 6)],
             Settings(guild_id=GUILD, required=8, remove_at=6),
             ["required", "remove_at"],
-            ["### Reactions needed\n8", "### Post removed at\n6"],
+            ["### Reactions needed\n```py\n8\n```", "### Post removed at\n```py\n6\n```"],
         ),
     ],
     ids=["below-stored", "zero", "with-required"],
@@ -217,5 +217,5 @@ async def test_counting_keeps_a_stored_remove_at_when_other_options_change(bot: 
             update_mask=FieldMask(paths=["required", "self_stars"]),
         )
     ]
-    assert screen.texts[1:3] == ["### Reactions needed\n6", "### Post removed at\n2"]
+    assert screen.texts[1:3] == ["### Reactions needed\n```py\n6\n```", "### Post removed at\n```py\n2\n```"]
     assert screen.switch("Count own reactions") == ON_SWITCH

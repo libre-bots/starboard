@@ -53,8 +53,9 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Counting",
             [
                 "# Counting\n-# How many reactions bring a message to the board, and which ones count.",
-                "### Reactions needed\n3",
-                "### Post removed at\n2\n-# One below the reactions needed, as long as you set nothing else.",
+                "### Reactions needed\n```py\n3\n```",
+                "### Post removed at\n```py\n2\n```\n"
+                "-# One below the reactions needed, as long as you set nothing else.",
                 "### Count own reactions",
                 "### Allow bot messages",
             ],

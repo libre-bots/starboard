@@ -187,14 +187,17 @@ def counting_page(
     back: ui.Button,
 ) -> ui.Container:
     settings = config.settings
-    remove_at = str(settings.remove_at)
+    # Discord's highlighting colours numbers, which plain code blocks leave grey.
+    required = f"```py\n{settings.required}\n```"
+    remove_at = f"```py\n{settings.remove_at}\n```"
     if not settings.HasField("remove_at"):
-        remove_at = f"{settings.required - 1}\n-# {catalog.text(locale, 'starboard-counting.remove-at-default')}"
+        default = catalog.text(locale, "starboard-counting.remove-at-default")
+        remove_at = f"```py\n{settings.required - 1}\n```\n-# {default}"
     return ui.Container(
         _area_header(Page.COUNTING, catalog, icons, locale),
         ui.Separator(),
         ui.Section(
-            _labelled_value(catalog.text(locale, "starboard-counting.required"), str(settings.required)),
+            _labelled_value(catalog.text(locale, "starboard-counting.required"), required),
             _labelled_value(catalog.text(locale, "starboard-counting.remove-at"), remove_at),
             accessory=numbers,
         ),
