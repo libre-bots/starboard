@@ -317,7 +317,7 @@ wheels = [
 
 [[package]]
 name = "librebots-kit"
-version = "0.4.1"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fluent-runtime" },
@@ -327,9 +327,9 @@ dependencies = [
     { name = "librebots-hub" },
     { name = "msgspec" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c2/ce/516305113f8e54fe98f43f499cec853c616a325563293ef96cba5fc683f6/librebots_kit-0.4.1.tar.gz", hash = "sha256:ec057df6991c7f544ac4316dcbfba6e2a7455a373dee462556788a0cd4991969", size = 126156, upload-time = "2026-12-02T09:09:05.859Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/2a/d53cf67b96b9958d31d89a681cce471a3590c25bf3ee768cbf8320b304b1/librebots_kit-0.5.0.tar.gz", hash = "sha256:d653b3c69088c6315be412b69a0c9dc051d06786ab114b9a230cd8b0aecefcb3", size = 130458, upload-time = "2026-12-02T14:51:48.324Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/66/af/02881a453d47999a5fa340aeb65a4caee234f690a5417fd0b8ecaf29544f/librebots_kit-0.4.1-py3-none-any.whl", hash = "sha256:ed219421916ddfd50c2660977cc9833de68449fb73c087f13a5c9ef4fa308a5b", size = 30271, upload-time = "2026-12-02T09:09:04.761Z" },
+    { url = "https://files.pythonhosted.org/packages/4b/53/df5d7fa405f9cee55b1f17c02ca7d93581dcd9ff78603196d20f74a16c33/librebots_kit-0.5.0-py3-none-any.whl", hash = "sha256:cca94911fe78800f4a44fe3d85c1e6ccda19dd20bb129312e3f9078d33f0374c", size = 33229, upload-time = "2026-12-02T14:51:47.392Z" },
 ]
 
 [[package]]
@@ -361,7 +361,7 @@ requires-dist = [
     { name = "hikari-lightbulb", specifier = ">=3.2.7" },
     { name = "hikari-risa", specifier = ">=1.4.0" },
     { name = "librebots-hub", specifier = ">=0.3.0" },
-    { name = "librebots-kit", specifier = ">=0.4.1" },
+    { name = "librebots-kit", specifier = ">=0.5.0" },
 ]
 
 [package.metadata.requires-dev]
