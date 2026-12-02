@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 from typing import Any
-from unittest.mock import create_autospec
+from unittest.mock import NonCallableMagicMock, create_autospec
 
 import hikari
 import lightbulb
@@ -51,7 +51,7 @@ class Screen:
 
 
 class Modal:
-    def __init__(self, interaction: Any) -> None:
+    def __init__(self, interaction: NonCallableMagicMock) -> None:
         call = interaction.create_modal_response.await_args
         assert call is not None
         self.title, self.custom_id = call.args[:2]
@@ -126,7 +126,7 @@ class SettingsBot:
             assert answer.kwargs["flags"] == hikari.MessageFlag.EPHEMERAL
         return Screen(answer.kwargs["components"])
 
-    async def click(self, screen: Screen, label: str) -> Any:
+    async def click(self, screen: Screen, label: str) -> NonCallableMagicMock:
         interaction = create_autospec(hikari.ComponentInteraction, instance=True)
         interaction.custom_id = screen.buttons[label]["custom_id"]
         interaction.guild_id = GUILD
@@ -145,7 +145,7 @@ class SettingsBot:
         assert call.args[2] == hikari.ResponseType.MESSAGE_UPDATE
         return Screen(call.kwargs["components"])
 
-    async def submit(self, modal: Modal, typed: str) -> Any:
+    async def submit(self, modal: Modal, typed: str) -> NonCallableMagicMock:
         interaction = create_autospec(hikari.ModalInteraction, instance=True)
         interaction.custom_id = modal.custom_id
         text_input = hikari.TextInputComponent(
@@ -165,7 +165,7 @@ class SettingsBot:
 
     def interaction(
         self, subcommand: str, options: list[hikari.CommandInteractionOption], locale: hikari.Locale
-    ) -> Any:
+    ) -> NonCallableMagicMock:
         interaction = create_autospec(hikari.CommandInteraction, instance=True)
         interaction.command_name = "settings"
         interaction.command_type = hikari.CommandType.SLASH
