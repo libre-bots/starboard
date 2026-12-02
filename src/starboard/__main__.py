@@ -9,6 +9,7 @@ from importlib.metadata import version
 import hikari
 import lightbulb
 from librebots.kit import (
+    ApplicationEmojis,
     BotInfo,
     Catalog,
     CommandMentions,
@@ -23,7 +24,7 @@ from librebots.kit import (
 )
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 
-from starboard.app import EXTENSIONS, build_bot
+from starboard.app import EMOJIS, EXTENSIONS, build_bot
 from starboard.config_cache import ConfigCache
 
 HUB_TIMEOUT = 60
@@ -58,6 +59,7 @@ def main(argv: list[str]) -> int:
     languages = GuildLanguages(hub)
     configs = ConfigServiceStub(hub.channel)
     config_cache = ConfigCache(configs)
+    emojis = ApplicationEmojis(bot.rest)
     registry = client.di.registry_for(lightbulb.di.Contexts.DEFAULT)
     registry.register_value(Config, config)
     registry.register_value(Catalog, catalog)
@@ -68,6 +70,7 @@ def main(argv: list[str]) -> int:
     registry.register_value(CommandMentions, CommandMentions(bot.rest))
     registry.register_value(ConfigServiceStub, configs)
     registry.register_value(ConfigCache, config_cache)
+    registry.register_value(ApplicationEmojis, emojis)
     registry.register_value(
         BotInfo,
         BotInfo(
@@ -80,6 +83,9 @@ def main(argv: list[str]) -> int:
     )
     loop.run_until_complete(client.load_extensions(*EXTENSIONS))
 
+    async def load_emojis(_: hikari.StartingEvent) -> None:
+        await emojis.load(await bot.rest.fetch_application(), EMOJIS)
+
     async def follow_hub_changes(_: hikari.StartedEvent) -> None:
         config_cache.start(bot.shards.keys(), bot.shard_count)
         languages.start(bot.shards.keys(), bot.shard_count)
@@ -90,6 +96,8 @@ def main(argv: list[str]) -> int:
         await privacy.close()
         await hub.close()
 
+    # hikari awaits StartingEvent listeners before the shards connect, so the emojis are there for the first click.
+    bot.subscribe(hikari.StartingEvent, load_emojis)
     bot.subscribe(hikari.StartedEvent, client.start)
     bot.subscribe(hikari.StartedEvent, follow_hub_changes)
     bot.subscribe(hikari.StoppingEvent, close_hub)

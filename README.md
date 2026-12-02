@@ -5,6 +5,7 @@ The starboard bot of Libre Bots. It is built with hikari, lightbulb and risa on 
 
 So far the bot offers `/info` and `/privacy`, and `/settings` for members who may manage a server:
 
+- `/settings overview`: the settings panel, opened on its overview of every area
 - `/settings board`: the board channel, and whether the board is on
 - `/settings counting`: how many reactions bring a message to the board and take it off again, whether the
   author's own reactions count, and whether messages from bots can come to the board
@@ -12,8 +13,10 @@ So far the bot offers `/info` and `/privacy`, and `/settings` for members who ma
 - `/settings language`: the language the bot writes in on the server
 - `/settings reset`: switches the starboard off and deletes its settings
 
-Without options, `board`, `counting`, `emojis` and `language` show the current values. A panel that changes them with
-buttons comes next, then posting starred messages.
+`overview`, `board`, `counting` and `emojis` open the settings panel, visible only to the one who used the command:
+an overview, and a page per area with menus and buttons that change its values at once. With options, `board`,
+`counting` and `emojis` change what the options name first and open the panel on their page. Without options,
+`language` shows the current language. Posting starred messages comes next.
 
 In the board channel the bot needs View Channel, Send Messages, Read Message History, Add Reactions and Attach Files;
 `/settings board` names the ones it misses.
@@ -35,9 +38,12 @@ The bot and its set-up step read the same environment variables:
 | `LOG_LEVEL` | `DEBUG`, `INFO` (the default), `WARNING`, `ERROR`, `CRITICAL` or `TRACE_HIKARI` |
 | `APPLY_PROFILE` | `false` keeps the bot's avatar and banner as they are; the default is `true` |
 
-- `python -m starboard` runs the bot. It does not register commands or change the bot's profile.
-- `python -m starboard.setup` registers the slash commands, sets the bot's avatar and banner, and exits. Run it once
-  per rollout, before or beside the bot.
+- `python -m starboard` runs the bot. It does not register commands, upload emojis or change the bot's profile; it
+  reads the application's emojis once when it starts.
+- `python -m starboard.setup` registers the slash commands, uploads the bot's emojis from `src/starboard/assets/emojis`
+  as the application's emojis (removing any others the application has), sets the bot's avatar and banner, and exits.
+  `APPLY_PROFILE` only decides about the avatar and banner. Run it once per rollout, before the bot starts, since the
+  bot reads its emojis when it starts.
 - `python -m starboard version` prints the version.
 
 ## Development
@@ -50,9 +56,9 @@ mise install
 
 - `make lint`: ruff, pyright and actionlint
 - `make test`: the tests
-- `make assets`: downloads the bot's avatar and banner from the `.github` repository into `src/starboard/assets/`,
-  which `python -m starboard.setup` needs outside Docker. The image downloads them when it is built, at the commit
-  named by `BRAND_COMMIT` in the `Dockerfile`.
+- `make assets`: downloads the bot's avatar, banner and emojis from the `.github` repository into
+  `src/starboard/assets/`, which `python -m starboard.setup` needs outside Docker. The image downloads them when it is
+  built, at the commit named by `BRAND_COMMIT` in the `Dockerfile`.
 
 To try the bot, put the token of a test bot into `secrets/discord_token` (the folder is not part of the repository)
 and start Postgres, the hub, the set-up step and the bot. `compose.yaml` turns `APPLY_PROFILE` off, so the test bot

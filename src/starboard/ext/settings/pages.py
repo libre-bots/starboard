@@ -1,80 +1,311 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import enum
+from collections.abc import Iterable, Mapping, Sequence
 
 import hikari
-from librebots.kit import Catalog
-from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, Config, Emoji
+from librebots.kit import ApplicationEmojis, Catalog, HubRequestError
+from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, Config, Emoji, EmojiKind
 from risa import ui
 
 from starboard.ext.settings.checks import BOARD_PERMISSIONS
 
-__all__ = ["RED", "board_page", "counting_page", "emoji_markup", "emojis_page", "refusal"]
+__all__ = [
+    "RED",
+    "Page",
+    "board_page",
+    "counting_page",
+    "emoji_markup",
+    "emojis_page",
+    "explain_refused_setting",
+    "language_page",
+    "overview_page",
+    "permissions_refusal",
+    "refusal",
+    "typed_emojis",
+    "with_icon",
+]
 
 RED = 0xE24B4A
+_REFUSED_SETTINGS = {
+    "REASON_INVALID_EMOJI": "starboard-error-emoji",
+    "REASON_INVALID_THRESHOLD": "starboard-error-threshold",
+    "REASON_INVALID_SETTING": "starboard-error-setting",
+    "REASON_LIMIT_REACHED": "starboard-error-limit",
+}
 
 
-def refusal(catalog: Catalog, locale: hikari.Locale | str, key: str, text: str) -> ui.Container:
-    return ui.Container(
-        ui.TextDisplay(f"### {catalog.text(locale, f'{key}.title')}"),
-        ui.TextDisplay(text),
-        accent_color=RED,
+class Page(enum.StrEnum):
+    OVERVIEW = "overview"
+    BOARD = "board"
+    COUNTING = "counting"
+    EMOJIS = "emojis"
+    LANGUAGE = "language"
+
+
+# An area's emoji file is named after its page, such as board.png.
+_AREAS = {
+    Page.BOARD: "starboard-board",
+    Page.COUNTING: "starboard-counting",
+    Page.EMOJIS: "starboard-emojis",
+    Page.LANGUAGE: "starboard-language",
+}
+
+
+def refusal(
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    key: str,
+    *,
+    hint: str | None = "hint",
+    **args: str | int,
+) -> ui.Container:
+    """A red reply from `key`: its title behind the error emoji, its text, and in small print what to do.
+
+    The texts take `args`. The small print is the attribute `hint` names; `None` leaves it out.
+    """
+    title = with_icon(icons.markup("error"), catalog.text(locale, f"{key}.title"))
+    lines = [f"### {title}", catalog.text(locale, key, **args)]
+    if hint is not None:
+        lines.append(f"-# {catalog.text(locale, f'{key}.{hint}', **args)}")
+    return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=RED)
+
+
+def permissions_refusal(
+    channel_id: int,
+    missing: Sequence[hikari.Permissions],
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+) -> ui.Container:
+    names = _permission_names(missing, catalog, locale)
+    return refusal(catalog, icons, locale, "starboard-board-permissions", channel=f"<#{channel_id}>", permissions=names)
+
+
+def explain_refused_setting(
+    errors: Iterable[BaseException], catalog: Catalog, icons: ApplicationEmojis, locale: hikari.Locale | str
+) -> ui.Container | None:
+    """The refusal that says what to change, for the first hub refusal of a setting among `errors`, if any."""
+    key = next(
+        (
+            _REFUSED_SETTINGS[error.reason]
+            for error in errors
+            if isinstance(error, HubRequestError) and error.reason in _REFUSED_SETTINGS
+        ),
+        None,
     )
+    return None if key is None else refusal(catalog, icons, locale, key)
+
+
+def overview_page(
+    config: Config,
+    missing: Sequence[hikari.Permissions],
+    language: str,
+    avatar: str | None,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    opens: Mapping[Page, ui.Button],
+) -> ui.Container:
+    settings = config.settings
+    channel = f"<#{settings.channel_id}>" if settings.channel_id else catalog.text(locale, "starboard-board.no-channel")
+    remove_at = settings.remove_at if settings.HasField("remove_at") else settings.required - 1
+    none = catalog.text(locale, "starboard-emojis.none")
+    plus, minus = typed_emojis(config, EMOJI_KIND_UP) or none, typed_emojis(config, EMOJI_KIND_DOWN) or none
+    flag, name = catalog.text(language, "starboard-language.flag"), catalog.text(language, "kit-language-name")
+    state = with_icon(icons.markup("toggle_off"), catalog.text(locale, "starboard-state.off"))
+    if settings.enabled:
+        state = with_icon(icons.markup("toggle_on"), catalog.text(locale, "starboard-state.on"))
+    summaries = {
+        Page.BOARD: f"{channel} · {state}",
+        Page.COUNTING: catalog.text(
+            locale, "starboard-overview.counting", required=settings.required, remove_at=remove_at
+        ),
+        Page.EMOJIS: catalog.text(locale, "starboard-overview.emojis", plus=plus, minus=minus),
+        Page.LANGUAGE: f"{flag} {name}",
+    }
+
+    title, subtitle = (
+        catalog.text(locale, "starboard-overview.title"),
+        catalog.text(locale, "starboard-overview.subtitle"),
+    )
+    header = ui.TextDisplay(f"# {title}\n-# {subtitle}")
+    children: list[ui.ContainerChild] = [
+        header if avatar is None else ui.Section(header, accessory=ui.Thumbnail(avatar)),
+        ui.Separator(),
+    ]
+    for page, key in _AREAS.items():
+        area = with_icon(icons.markup(page.value), catalog.text(locale, f"{key}.title"))
+        children.append(ui.Section(_labelled_value(area, summaries[page]), accessory=opens[page]))
+        if page is Page.BOARD and missing:
+            children.append(_missing_permissions_warning(settings.channel_id, missing, catalog, icons, locale))
+    return ui.Container(*children, accent_color=accent)
 
 
 def board_page(
-    config: Config, missing: Sequence[hikari.Permissions], catalog: Catalog, locale: hikari.Locale | str, accent: int
+    config: Config,
+    missing: Sequence[hikari.Permissions],
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    channels: ui.ChannelSelect,
+    channel_link: ui.LinkButton | None,
+    switch: ui.Button,
+    back: ui.Button,
 ) -> ui.Container:
     settings = config.settings
-    channel = f"<#{settings.channel_id}>"
-    lines = [
-        f"### {catalog.text(locale, 'starboard-board.title')}",
-        catalog.text(locale, "starboard-board.channel", channel=channel)
-        if settings.channel_id
-        else catalog.text(locale, "starboard-board.channel-none"),
-        catalog.text(locale, "starboard-board.active" if settings.enabled else "starboard-board.inactive"),
-    ]
-    if missing:
-        names = ", ".join(catalog.text(locale, BOARD_PERMISSIONS[permission]) for permission in missing)
-        lines.append(catalog.text(locale, "starboard-board.missing", channel=channel, permissions=names))
-    return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=accent)
+    label = catalog.text(locale, "starboard-board.channel")
+    channel: ui.ContainerChild = _labelled_value(label, f"### <#{settings.channel_id}>")
+    if channel_link is not None:
+        channel = ui.Section(ui.TextDisplay(f"### {label}"), accessory=channel_link)
+    elif not settings.channel_id:
+        no_channel, choose = (
+            catalog.text(locale, "starboard-board.no-channel"),
+            catalog.text(locale, "starboard-board.choose"),
+        )
+        channel = _labelled_value(label, f"{no_channel}\n-# {choose}")
+    return ui.Container(
+        _area_header(Page.BOARD, catalog, icons, locale),
+        ui.Separator(),
+        channel,
+        *([_missing_permissions_warning(settings.channel_id, missing, catalog, icons, locale)] if missing else []),
+        ui.Row(channels),
+        ui.Separator(divider=False),
+        ui.Section(ui.TextDisplay(f"### {catalog.text(locale, 'starboard-board.status')}"), accessory=switch),
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
+    )
 
 
-def counting_page(config: Config, catalog: Catalog, locale: hikari.Locale | str, accent: int) -> ui.Container:
+def counting_page(
+    config: Config,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    numbers: ui.Button,
+    own_reactions: ui.Button,
+    bot_messages: ui.Button,
+    back: ui.Button,
+) -> ui.Container:
     settings = config.settings
-    lines = [
-        f"### {catalog.text(locale, 'starboard-counting.title')}",
-        catalog.text(locale, "starboard-counting.required", count=settings.required),
-        catalog.text(locale, "starboard-counting.remove-at", count=settings.remove_at)
-        if settings.HasField("remove_at")
-        else catalog.text(locale, "starboard-counting.remove-at-default", count=settings.required - 1),
-        catalog.text(
-            locale, "starboard-counting.own-reactions" if settings.self_stars else "starboard-counting.no-own-reactions"
+    # Discord's highlighting colours numbers, which plain code blocks leave grey.
+    required = f"```py\n{settings.required}\n```"
+    remove_at = f"```py\n{settings.remove_at}\n```"
+    if not settings.HasField("remove_at"):
+        default = catalog.text(locale, "starboard-counting.remove-at-default")
+        remove_at = f"```py\n{settings.required - 1}\n```\n-# {default}"
+    return ui.Container(
+        _area_header(Page.COUNTING, catalog, icons, locale),
+        ui.Separator(),
+        ui.Section(
+            _labelled_value(catalog.text(locale, "starboard-counting.required"), required),
+            _labelled_value(catalog.text(locale, "starboard-counting.remove-at"), remove_at),
+            accessory=numbers,
         ),
-        catalog.text(
-            locale, "starboard-counting.no-bot-messages" if settings.filter_bots else "starboard-counting.bot-messages"
+        ui.Separator(divider=False),
+        ui.Section(
+            ui.TextDisplay(f"### {catalog.text(locale, 'starboard-counting.own-reactions')}"), accessory=own_reactions
         ),
-    ]
-    return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=accent)
+        ui.Section(
+            ui.TextDisplay(f"### {catalog.text(locale, 'starboard-counting.bot-messages')}"), accessory=bot_messages
+        ),
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
+    )
 
 
-def emojis_page(config: Config, catalog: Catalog, locale: hikari.Locale | str, accent: int) -> ui.Container:
-    plus = " ".join(
-        emoji_markup(board_emoji.emoji) for board_emoji in config.emojis if board_emoji.kind == EMOJI_KIND_UP
+def emojis_page(
+    config: Config,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    change: ui.Button,
+    back: ui.Button,
+) -> ui.Container:
+    none = f"*{catalog.text(locale, 'starboard-emojis.none')}*"
+    plus, minus = typed_emojis(config, EMOJI_KIND_UP), typed_emojis(config, EMOJI_KIND_DOWN)
+    # A heading of nothing but emojis draws them large.
+    plus, minus = f"> # {plus}" if plus else f"> {none}", f"> # {minus}" if minus else f"> {none}"
+    plus_hint = catalog.text(locale, "starboard-emojis.plus-hint")
+    minus_hint = catalog.text(locale, "starboard-emojis.minus-hint")
+    return ui.Container(
+        _area_header(Page.EMOJIS, catalog, icons, locale),
+        ui.Separator(),
+        ui.Section(
+            _labelled_value(catalog.text(locale, "starboard-emojis.plus"), f"-# {plus_hint}\n{plus}"),
+            _labelled_value(catalog.text(locale, "starboard-emojis.minus"), f"-# {minus_hint}\n{minus}"),
+            accessory=change,
+        ),
+        ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-emojis.count', count=len(config.emojis))}"),
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
     )
-    minus = " ".join(
-        emoji_markup(board_emoji.emoji) for board_emoji in config.emojis if board_emoji.kind == EMOJI_KIND_DOWN
+
+
+def language_page(
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    languages: ui.TextSelect,
+    back: ui.Button,
+) -> ui.Container:
+    return ui.Container(
+        _area_header(Page.LANGUAGE, catalog, icons, locale),
+        ui.Separator(),
+        ui.TextDisplay(f"### {catalog.text(locale, 'starboard-language.current')}"),
+        ui.Row(languages),
+        ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-language.panel')}"),
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
     )
-    none = catalog.text(locale, "starboard-emojis.none")
-    lines = [
-        f"### {catalog.text(locale, 'starboard-emojis.title')}",
-        catalog.text(locale, "starboard-emojis.plus", emojis=plus or none),
-        catalog.text(locale, "starboard-emojis.minus", emojis=minus or none),
-        catalog.text(locale, "starboard-emojis.count", count=len(config.emojis)),
-    ]
-    return ui.Container(*(ui.TextDisplay(line) for line in lines), accent_color=accent)
+
+
+def typed_emojis(config: Config, kind: EmojiKind.ValueType) -> str:
+    """The board's emojis of one kind as `/settings emojis` takes them, such as `⭐ <:e:400>`."""
+    return " ".join(emoji_markup(board_emoji.emoji) for board_emoji in config.emojis if board_emoji.kind == kind)
 
 
 def emoji_markup(emoji: Emoji) -> str:
     # Discord draws a custom emoji by its id alone, and the name is not stored.
     return f"<:e:{emoji.custom_id}>" if emoji.HasField("custom_id") else emoji.unicode
+
+
+def with_icon(icon: str, text: str) -> str:
+    """`text` behind the emoji markup `icon`, or `text` alone when the bot has no such emoji."""
+    return f"{icon} {text}" if icon else text
+
+
+def _area_header(page: Page, catalog: Catalog, icons: ApplicationEmojis, locale: hikari.Locale | str) -> ui.TextDisplay:
+    key = _AREAS[page]
+    title = with_icon(icons.markup(page.value), catalog.text(locale, f"{key}.title"))
+    return ui.TextDisplay(f"# {title}\n-# {catalog.text(locale, f'{key}.subtitle')}")
+
+
+def _labelled_value(label: str, value: str) -> ui.TextDisplay:
+    return ui.TextDisplay(f"### {label}\n{value}")
+
+
+def _missing_permissions_warning(
+    channel_id: int,
+    missing: Sequence[hikari.Permissions],
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+) -> ui.TextDisplay:
+    warning = catalog.text(locale, "starboard-board.missing", channel=f"<#{channel_id}>")
+    names = _permission_names(missing, catalog, locale)
+    return ui.TextDisplay(f"> {with_icon(icons.markup('warning'), f'**{warning}**')}\n> {names}")
+
+
+def _permission_names(missing: Sequence[hikari.Permissions], catalog: Catalog, locale: hikari.Locale | str) -> str:
+    return ", ".join(catalog.text(locale, BOARD_PERMISSIONS[permission]) for permission in missing)

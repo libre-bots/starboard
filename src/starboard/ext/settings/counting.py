@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import hikari
 import lightbulb
+import risa
 from google.protobuf.field_mask_pb2 import FieldMask
-from librebots.kit import BotInfo, Catalog, GuildReporter
+from librebots.kit import ApplicationEmojis, Catalog, GuildReporter
 from librebots.starboard.v1.starboard_pb2 import Settings
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
 
 from starboard.ext.settings.group import settings
 from starboard.ext.settings.hub_calls import get_config, update_settings
-from starboard.ext.settings.pages import counting_page, refusal
+from starboard.ext.settings.pages import Page, refusal
+from starboard.ext.settings.panel import Panel
 
 __all__: list[str] = []
 
@@ -59,7 +61,8 @@ class _Counting(
         configs: ConfigServiceStub = lightbulb.di.INJECTED,
         reporter: GuildReporter = lightbulb.di.INJECTED,
         catalog: Catalog = lightbulb.di.INJECTED,
-        info: BotInfo = lightbulb.di.INJECTED,
+        icons: ApplicationEmojis = lightbulb.di.INJECTED,
+        views: risa.Client = lightbulb.di.INJECTED,
     ) -> None:
         guild_id = ctx.guild_id
         if guild_id is None:
@@ -83,22 +86,22 @@ class _Counting(
             changed.filter_bots = not self.bot_messages
             paths.append("filter_bots")
 
-        if not paths:
-            config = await get_config(configs, reporter, bot, guild_id)
-        else:
-            if self.required is not None or self.remove_at is not None:
-                effective = (await get_config(configs, reporter, bot, guild_id)).settings
-                FieldMask(paths=paths).MergeMessage(changed, effective)
-                if effective.HasField("remove_at") and effective.remove_at >= effective.required:
-                    text = catalog.text(
-                        locale,
-                        "starboard-counting-remove-at",
-                        remove_at=effective.remove_at,
-                        required=effective.required,
-                    )
-                    layout = refusal(catalog, locale, "starboard-counting-remove-at", text)
-                    await ctx.respond(**ui.render(layout), ephemeral=True)
-                    return
-            config = await update_settings(configs, reporter, bot, changed, paths)
+        if self.required is not None or self.remove_at is not None:
+            effective = (await get_config(configs, reporter, bot, guild_id)).settings
+            FieldMask(paths=paths).MergeMessage(changed, effective)
+            if effective.HasField("remove_at") and effective.remove_at >= effective.required:
+                layout = refusal(
+                    catalog,
+                    icons,
+                    locale,
+                    "starboard-counting-remove-at",
+                    remove_at=effective.remove_at,
+                    required=effective.required,
+                )
+                await ctx.respond(**ui.render(layout), ephemeral=True)
+                return
+        if paths:
+            await update_settings(configs, reporter, bot, changed, paths)
 
-        await ctx.respond(**ui.render(counting_page(config, catalog, locale, info.accent_color)), ephemeral=True)
+        panel = Panel(page=Page.COUNTING, guild_id=guild_id, locale=str(locale))
+        await ctx.respond(**await views.build(panel), ephemeral=True)

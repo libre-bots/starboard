@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+from typing import Any
+
+import hikari
+import pytest
+from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_UP, BoardEmoji, Config, Emoji, Settings
+from settings_bot import CHANNEL, GUILD, OVERVIEW_HEADER, FakeHub, Modal, Screen, SettingsBot
+
+ALL_FIVE = "View Channel, Send Messages, Read Message History, Add Reactions, Attach Files"
+ON = hikari.CommandInteractionOption(name="active", type=hikari.OptionType.BOOLEAN, value=True, options=None)
+
+
+def buttons(screen: Screen) -> list[dict[str, Any]]:
+    accessories = [accessory for accessory in screen.sections.values() if "label" in accessory]
+    return [*accessories, *screen.buttons.values()]
+
+
+async def test_the_overview_reads_well_without_icons(bot_without_icons: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = Config(
+        settings=Settings(guild_id=GUILD, enabled=True, channel_id=CHANNEL, required=3),
+        emojis=[BoardEmoji(emoji=Emoji(unicode="⭐"), kind=EMOJI_KIND_UP)],
+    )
+    bot_without_icons.cache.get_guild_channel.return_value = None
+
+    screen = await bot_without_icons.command("overview")
+
+    assert screen.texts == [
+        OVERVIEW_HEADER,
+        "### Board\n<#200> · On",
+        f"> **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
+        "### Counting\n3 needed · removed at 2",
+        "### Emojis\nPlus ⭐ · Minus none",
+        "### Language\n🇺🇸 English",
+    ]
+    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 4
+
+
+@pytest.mark.parametrize(
+    ("area", "texts", "labels"),
+    [
+        (
+            "Board",
+            [
+                "# Board\n-# Where starred messages are posted, and whether the board is on.",
+                "### Channel\nNo channel yet\n-# Choose one in the menu below.",
+                "### Status",
+            ],
+            ["Off", "Back to overview"],
+        ),
+        (
+            "Counting",
+            [
+                "# Counting\n-# How many reactions bring a message to the board, and which ones count.",
+                "### Reactions needed\n```py\n3\n```",
+                "### Post removed at\n```py\n2\n```\n"
+                "-# One below the reactions needed, as long as you set nothing else.",
+                "### Count own reactions",
+                "### Allow bot messages",
+            ],
+            ["Change numbers", "Off", "On", "Back to overview"],
+        ),
+        (
+            "Emojis",
+            [
+                "# Emojis\n-# The reactions that count for or against a message.",
+                "### Plus\n-# Count for a message\n> # ⭐",
+                "### Minus\n-# Count against a message\n> *none*",
+                "-# 1 of 10 emojis, plus and minus together",
+            ],
+            ["Change emojis", "Back to overview"],
+        ),
+        (
+            "Language",
+            [
+                "# Language\n-# The language I use for messages everyone on the server can see.",
+                "### Server language",
+                "-# This panel stays in your own Discord language.",
+            ],
+            ["Back to overview"],
+        ),
+    ],
+)
+async def test_each_area_reads_well_without_icons(
+    bot_without_icons: SettingsBot, area: str, texts: list[str], labels: list[str]
+) -> None:
+    overview = await bot_without_icons.command("overview")
+
+    await bot_without_icons.click(overview, area)
+
+    screen = bot_without_icons.updated_screen()
+    assert screen.texts == texts
+    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [(label, False) for label in labels]
+
+
+async def test_a_red_reply_reads_well_without_icons(bot_without_icons: SettingsBot) -> None:
+    screen = await bot_without_icons.command("board", ON)
+
+    assert screen.texts == [
+        "### No board channel",
+        "The board needs a channel before it can switch on.",
+        "-# Choose one with the channel option.",
+    ]
+
+
+async def test_the_reset_reads_well_without_icons(bot_without_icons: SettingsBot) -> None:
+    question = await bot_without_icons.command("reset")
+    await bot_without_icons.click(question, "Cancel")
+    kept = bot_without_icons.updated_screen()
+    modal = Modal(await bot_without_icons.click(question, "Reset the starboard"))
+    submitted = await bot_without_icons.submit(modal, "Starboard Test")
+
+    assert question.texts[0] == "### Reset the starboard?"
+    assert [(button["label"], "emoji" in button) for button in buttons(question)] == [
+        ("Reset the starboard", False),
+        ("Cancel", False),
+    ]
+    assert kept.texts[0] == "### Starboard kept"
+    edited = submitted.edit_initial_response.await_args
+    assert edited is not None
+    assert Screen(edited.kwargs["components"]).texts[0] == "### Starboard reset"

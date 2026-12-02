@@ -7,9 +7,25 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
-ARG BRAND_COMMIT=3f81d0383c6c33009de788479c6b8f93792ac532
-ADD --chmod=644 https://raw.githubusercontent.com/libre-bots/.github/${BRAND_COMMIT}/brand/starboard/logo.png src/starboard/assets/avatar.png
-ADD --chmod=644 https://raw.githubusercontent.com/libre-bots/.github/${BRAND_COMMIT}/brand/starboard/banner.gif src/starboard/assets/banner.gif
+ARG BRAND_COMMIT=eb940371a692c03b72f6a36a25c13add571f4385
+ARG BRAND_URL=https://raw.githubusercontent.com/libre-bots/.github/${BRAND_COMMIT}/brand
+ADD --chmod=644 ${BRAND_URL}/starboard/logo.png src/starboard/assets/avatar.png
+ADD --chmod=644 ${BRAND_URL}/starboard/banner.gif src/starboard/assets/banner.gif
+ADD --chmod=644 \
+    ${BRAND_URL}/emojis/back.png \
+    ${BRAND_URL}/emojis/edit.png \
+    ${BRAND_URL}/emojis/error.png \
+    ${BRAND_URL}/emojis/language.png \
+    ${BRAND_URL}/emojis/open.png \
+    ${BRAND_URL}/emojis/reset.png \
+    ${BRAND_URL}/emojis/success.png \
+    ${BRAND_URL}/emojis/toggle_off.png \
+    ${BRAND_URL}/emojis/toggle_on.png \
+    ${BRAND_URL}/emojis/warning.png \
+    ${BRAND_URL}/starboard/emojis/board.png \
+    ${BRAND_URL}/starboard/emojis/counting.png \
+    ${BRAND_URL}/starboard/emojis/emojis.png \
+    src/starboard/assets/emojis/
 ARG VERSION=0.0.0
 # The new version makes uv.lock stale for the project itself; the step above already checked the dependencies with --locked.
 RUN uv version "$VERSION" --frozen && uv sync --frozen --no-dev --no-editable

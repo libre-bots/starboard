@@ -1,0 +1,316 @@
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+
+import hikari
+import msgspec
+import risa
+from librebots.kit import ApplicationEmojis, BotInfo, Catalog, GuildLanguages, GuildReporter
+from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, Config, Settings
+from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
+from risa import ui
+
+from starboard.ext.settings.checks import TYPED_EMOJIS_LIMIT, missing_board_permissions
+from starboard.ext.settings.hub_calls import get_config, set_language, update_settings
+from starboard.ext.settings.pages import (
+    Page,
+    board_page,
+    counting_page,
+    emojis_page,
+    language_page,
+    overview_page,
+    permissions_refusal,
+    refusal,
+    typed_emojis,
+)
+
+__all__ = ["COUNTING_MODAL", "EMOJIS_MODAL", "MINUS", "PLUS", "REMOVE_AT", "REQUIRED", "Panel"]
+
+COUNTING_MODAL = "starboard-counting"
+EMOJIS_MODAL = "starboard-emojis"
+REQUIRED = "required"
+REMOVE_AT = "remove-at"
+PLUS = "plus"
+MINUS = "minus"
+
+
+@risa.register(name="starboard-settings", defer=risa.AutoDefer.UPDATE)
+class Panel(risa.View):
+    """The settings panel: an overview and one page per area, always drawn from what the hub returns.
+
+    Send it with the guild and the caller's locale; `load` reads the rest.
+    """
+
+    page: Page = Page.OVERVIEW
+    guild_id: risa.Prop[int] = 0
+    locale: risa.Prop[str] = "en-US"
+    config: risa.Prop[Config] = msgspec.field(default_factory=Config)
+    missing: risa.Prop[tuple[hikari.Permissions, ...]] = ()
+    language: risa.Prop[str] = "en-US"
+    avatar: risa.Prop[str | None] = None
+    channel_name: risa.Prop[str] = ""
+    catalog: risa.Prop[Catalog | None] = None
+    icons: risa.Prop[ApplicationEmojis | None] = None
+    accent: risa.Prop[int] = 0
+
+    async def load(
+        self,
+        interaction: hikari.ComponentInteraction | None = risa.INJECTED,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+        languages: GuildLanguages = risa.INJECTED,
+        catalog: Catalog = risa.INJECTED,
+        icons: ApplicationEmojis = risa.INJECTED,
+        info: BotInfo = risa.INJECTED,
+    ) -> None:
+        # A click brings the guild and the locale; whoever sends the panel sets them instead.
+        if interaction is not None:
+            if interaction.guild_id is None:
+                raise RuntimeError("the settings panel runs in servers only")
+            self.guild_id, self.locale = interaction.guild_id, str(interaction.locale)
+        self.catalog, self.icons, self.accent = catalog, icons, info.accent_color
+        # The own user is in the cache only once the gateway is ready.
+        me = bot.get_me()
+        self.avatar = None if me is None else str(me.display_avatar_url)
+        self.config = await get_config(configs, reporter, bot, self.guild_id)
+        self.language = await languages.locale(self.guild_id)
+        if channel_id := self.config.settings.channel_id:
+            guild_id = hikari.Snowflake(self.guild_id)
+            self.missing = tuple(await missing_board_permissions(bot, guild_id, hikari.Snowflake(channel_id)))
+            cached = bot.cache.get_guild_channel(channel_id)
+            self.channel_name = cached.name or "" if isinstance(cached, hikari.GuildChannel) else ""
+
+    def render(self) -> ui.Layout:
+        catalog, icons, config, locale, accent = self.catalog, self.icons, self.config, self.locale, self.accent
+        if catalog is None or icons is None:
+            raise RuntimeError("the settings panel renders only after load")
+        settings = config.settings
+        back = ui.Button(
+            self.back_to_overview,
+            label=catalog.text(locale, "starboard-panel.back"),
+            emoji=icons.emoji("back"),
+            style=hikari.ButtonStyle.SECONDARY,
+        )
+
+        match self.page:
+            case Page.OVERVIEW:
+                opens = {
+                    page: ui.Button(
+                        risa.bind(self.open_area, page),
+                        label=catalog.text(locale, "starboard-overview.open"),
+                        emoji=icons.emoji("open"),
+                        style=hikari.ButtonStyle.SECONDARY,
+                    )
+                    for page in Page
+                    if page is not Page.OVERVIEW
+                }
+                return overview_page(
+                    config, self.missing, self.language, self.avatar, catalog, icons, locale, accent, opens
+                )
+            case Page.BOARD:
+                channels = ui.ChannelSelect(
+                    self.choose_board_channel,
+                    channel_types=[hikari.ChannelType.GUILD_TEXT, hikari.ChannelType.GUILD_NEWS],
+                    placeholder=catalog.text(locale, "starboard-panel.channel"),
+                )
+                channel_link = None
+                if settings.channel_id and self.channel_name:
+                    channel_link = ui.LinkButton(
+                        f"https://discord.com/channels/{self.guild_id}/{settings.channel_id}",
+                        # Channel names run to 100 characters, button labels to 80.
+                        label=f"#{self.channel_name}"[:80],
+                    )
+                switch = _switch_button(self.switch_board, settings.enabled, catalog, icons, locale)
+                return board_page(
+                    config, self.missing, catalog, icons, locale, accent, channels, channel_link, switch, back
+                )
+            case Page.COUNTING:
+                numbers = ui.Button(
+                    self.open_counting_modal,
+                    label=catalog.text(locale, "starboard-panel.numbers"),
+                    emoji=icons.emoji("edit"),
+                )
+                own = _switch_button(self.count_own_reactions, settings.self_stars, catalog, icons, locale)
+                bots = _switch_button(self.allow_bot_messages, not settings.filter_bots, catalog, icons, locale)
+                return counting_page(config, catalog, icons, locale, accent, numbers, own, bots, back)
+            case Page.EMOJIS:
+                change = ui.Button(
+                    self.open_emojis_modal,
+                    label=catalog.text(locale, "starboard-panel.emojis"),
+                    emoji=icons.emoji("edit"),
+                )
+                return emojis_page(config, catalog, icons, locale, accent, change, back)
+            case Page.LANGUAGE:
+                named = sorted(
+                    ((catalog.text(code, "kit-language-name"), str(code)) for code in catalog.locales),
+                    key=lambda language: language[0].casefold(),
+                )
+                languages = ui.TextSelect(
+                    self.choose_language,
+                    *(
+                        ui.SelectOption(
+                            name,
+                            code,
+                            emoji=catalog.text(code, "starboard-language.flag"),
+                            default=code == self.language,
+                        )
+                        for name, code in named
+                    ),
+                    placeholder=catalog.text(locale, "starboard-panel.language"),
+                )
+                return language_page(catalog, icons, locale, accent, languages, back)
+
+    @risa.handler
+    async def open_area(self, ctx: risa.ComponentContext, page: Page) -> None:
+        self.page = page
+        await ctx.rerender()
+
+    @risa.handler
+    async def back_to_overview(self, ctx: risa.ComponentContext) -> None:
+        self.page = Page.OVERVIEW
+        await ctx.rerender()
+
+    @risa.handler
+    async def choose_board_channel(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+        catalog: Catalog = risa.INJECTED,
+        icons: ApplicationEmojis = risa.INJECTED,
+    ) -> None:
+        channel_id = hikari.Snowflake(ctx.values[0])
+        missing = await missing_board_permissions(bot, hikari.Snowflake(self.guild_id), channel_id)
+        if missing:
+            layout = permissions_refusal(channel_id, missing, catalog, icons, self.locale)
+            await ctx.respond(**ui.render(layout), ephemeral=True)
+            return
+        changed = Settings(guild_id=self.guild_id, channel_id=channel_id)
+        self.config = await update_settings(configs, reporter, bot, changed, ["channel_id"])
+        self.missing = ()
+        picked = ctx.interaction.resolved.channels.get(channel_id) if ctx.interaction.resolved else None
+        self.channel_name = picked.name or "" if isinstance(picked, hikari.PartialChannel) else ""
+        await ctx.rerender()
+
+    @risa.handler
+    async def switch_board(
+        self,
+        ctx: risa.ComponentContext,
+        active: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+        catalog: Catalog = risa.INJECTED,
+        icons: ApplicationEmojis = risa.INJECTED,
+    ) -> None:
+        channel_id = self.config.settings.channel_id
+        if active and not channel_id:
+            layout = refusal(catalog, icons, self.locale, "starboard-board-no-channel", hint="panel-hint")
+            await ctx.respond(**ui.render(layout), ephemeral=True)
+            return
+        if active and self.missing:
+            layout = permissions_refusal(channel_id, self.missing, catalog, icons, self.locale)
+            await ctx.respond(**ui.render(layout), ephemeral=True)
+            return
+        changed = Settings(guild_id=self.guild_id, enabled=active)
+        self.config = await update_settings(configs, reporter, bot, changed, ["enabled"])
+        await ctx.rerender()
+
+    # A modal has to be Discord's first answer to the click, so nothing may acknowledge the click before it.
+    @risa.handler(defer=risa.AutoDefer.OFF)
+    async def open_counting_modal(self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED) -> None:
+        settings, locale = self.config.settings, self.locale
+        required = hikari.impl.ModalActionRowBuilder().add_text_input(
+            REQUIRED,
+            catalog.text(locale, "starboard-counting-modal.required"),
+            placeholder=catalog.text(locale, "starboard-counting-modal.required-hint"),
+            value=str(settings.required),
+            max_length=4,
+        )
+        remove_at = hikari.impl.ModalActionRowBuilder().add_text_input(
+            REMOVE_AT,
+            catalog.text(locale, "starboard-counting-modal.remove-at"),
+            placeholder=catalog.text(locale, "starboard-counting-modal.remove-at-hint"),
+            value=str(settings.remove_at) if settings.HasField("remove_at") else hikari.UNDEFINED,
+            required=False,
+            max_length=4,
+        )
+        title = catalog.text(locale, "starboard-counting-modal.title")
+        await ctx.interaction.create_modal_response(title, COUNTING_MODAL, components=[required, remove_at])
+
+    @risa.handler
+    async def count_own_reactions(
+        self,
+        ctx: risa.ComponentContext,
+        counted: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, self_stars=counted)
+        self.config = await update_settings(configs, reporter, bot, changed, ["self_stars"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def allow_bot_messages(
+        self,
+        ctx: risa.ComponentContext,
+        allowed: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, filter_bots=not allowed)
+        self.config = await update_settings(configs, reporter, bot, changed, ["filter_bots"])
+        await ctx.rerender()
+
+    @risa.handler(defer=risa.AutoDefer.OFF)
+    async def open_emojis_modal(self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED) -> None:
+        locale = self.locale
+        plus = hikari.impl.ModalActionRowBuilder().add_text_input(
+            PLUS,
+            catalog.text(locale, "starboard-emojis-modal.plus"),
+            placeholder=catalog.text(locale, "starboard-emojis-modal.plus-hint"),
+            value=typed_emojis(self.config, EMOJI_KIND_UP) or hikari.UNDEFINED,
+            max_length=TYPED_EMOJIS_LIMIT,
+        )
+        minus = hikari.impl.ModalActionRowBuilder().add_text_input(
+            MINUS,
+            catalog.text(locale, "starboard-emojis-modal.minus"),
+            placeholder=catalog.text(locale, "starboard-emojis-modal.minus-hint"),
+            value=typed_emojis(self.config, EMOJI_KIND_DOWN) or hikari.UNDEFINED,
+            required=False,
+            max_length=TYPED_EMOJIS_LIMIT,
+        )
+        title = catalog.text(locale, "starboard-emojis-modal.title")
+        await ctx.interaction.create_modal_response(title, EMOJIS_MODAL, components=[plus, minus])
+
+    @risa.handler
+    async def choose_language(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        languages: GuildLanguages = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        await set_language(languages, reporter, bot, self.guild_id, ctx.values[0])
+        self.language = await languages.locale(self.guild_id)
+        await ctx.rerender()
+
+
+def _switch_button(
+    switch: Callable[[bool], Awaitable[None]],
+    on: bool,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+) -> ui.Button:
+    # The button carries the value it writes, so a click on an outdated panel still flips the state it showed.
+    return ui.Button(
+        risa.bind(switch, not on),
+        label=catalog.text(locale, "starboard-state.on" if on else "starboard-state.off"),
+        emoji=icons.emoji("toggle_on" if on else "toggle_off"),
+        style=hikari.ButtonStyle.SECONDARY,
+    )

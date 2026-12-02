@@ -3,16 +3,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from pathlib import Path
 from typing import cast
 
 import hikari
 import lightbulb
-from librebots.kit import Config, ConfigError
+from librebots.kit import ApplicationEmojis, Config, ConfigError
 
-from starboard.app import EXTENSIONS, build_bot
-
-ASSETS = Path(__file__).parent / "assets"
+from starboard.app import ASSETS, EMOJIS, EXTENSIONS, build_bot
 
 _LOGGER = logging.getLogger("starboard.setup")
 
@@ -24,11 +21,13 @@ def main() -> int:
         print(f"The configuration is not valid: {exc}", file=sys.stderr)
         return 1
     bot, client, _ = build_bot(config, sync_commands=True)
-    asyncio.run(register_commands_and_set_profile(config, bot, client))
+    asyncio.run(register_commands_sync_emojis_and_set_profile(config, bot, client))
     return 0
 
 
-async def register_commands_and_set_profile(config: Config, bot: hikari.GatewayBot, client: lightbulb.Client) -> None:
+async def register_commands_sync_emojis_and_set_profile(
+    config: Config, bot: hikari.GatewayBot, client: lightbulb.Client
+) -> None:
     # GatewayBot always builds a RESTClientImpl; starting only that keeps the gateway closed.
     rest = cast(hikari.impl.RESTClientImpl, bot.rest)
     rest.start()
@@ -36,6 +35,7 @@ async def register_commands_and_set_profile(config: Config, bot: hikari.GatewayB
         await client.load_extensions(*EXTENSIONS)
         await client.sync_application_commands()
         _LOGGER.info("Registered the slash commands")
+        await ApplicationEmojis(rest).sync(await rest.fetch_application(), EMOJIS)
         if not config.apply_profile:
             _LOGGER.info("APPLY_PROFILE is off, so the avatar and the banner stay as they are")
             return

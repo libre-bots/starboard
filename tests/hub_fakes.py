@@ -20,16 +20,18 @@ type WatchItem = starboard_pb2.WatchConfigResponse | grpc.StatusCode | None
 class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
     """The hub's ConfigService as the tests script it.
 
-    `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does, `UpdateSettings`
-    changes the masked settings of that config, and `SetEmojis` replaces its emojis. All three refuse a guild in
-    `unregistered` once with `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right after; the two writes
-    refuse with the reason in `refusal` when it is set. Each `WatchConfig` stream shows up in `streams` as a queue: the
-    test puts messages into it, a status code to end the stream with that error, or `None` to end it normally.
+    `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does, and shows up in
+    `reads`; `UpdateSettings` changes the masked settings of that config, and `SetEmojis` replaces its emojis. All
+    three refuse a guild in `unregistered` once with `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right
+    after; the two writes refuse with the reason in `refusal` when it is set. Each `WatchConfig` stream shows up in
+    `streams` as a queue: the test puts messages into it, a status code to end the stream with that error, or `None`
+    to end it normally.
     """
 
     def __init__(self) -> None:
         self.streams: asyncio.Queue[asyncio.Queue[WatchItem]] = asyncio.Queue()
         self.watched: list[starboard_pb2.WatchConfigRequest] = []
+        self.reads: list[starboard_pb2.GetConfigRequest] = []
         self.updates: list[starboard_pb2.UpdateSettingsRequest] = []
         self.emojis: list[starboard_pb2.SetEmojisRequest] = []
         self.resets: list[starboard_pb2.ResetSettingsRequest] = []
@@ -58,6 +60,7 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         request: starboard_pb2.GetConfigRequest,
         context: grpc.aio.ServicerContext[starboard_pb2.GetConfigRequest, Awaitable[starboard_pb2.GetConfigResponse]],
     ) -> starboard_pb2.GetConfigResponse:
+        self.reads.append(request)
         if request.guild_id in self.unregistered:
             self.unregistered.discard(request.guild_id)
             await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
@@ -79,6 +82,8 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         ],
     ) -> starboard_pb2.UpdateSettingsResponse:
         self.updates.append(request)
+        if self.unavailable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
         if request.settings.guild_id in self.unregistered:
             self.unregistered.discard(request.settings.guild_id)
             await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
