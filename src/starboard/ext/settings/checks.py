@@ -20,6 +20,12 @@ BOARD_PERMISSIONS = {
 
 # A custom emoji, or a run of other characters up to the next space or custom emoji.
 _EMOJI_PIECES = re.compile(r"<a?:\w+:(?P<custom_id>\d+)>|(?:(?!<a?:\w+:\d+>)\S)+")
+# Keyboards add or drop U+FE0F anywhere in an emoji; Discord names a reaction by the fully qualified form.
+_FULLY_QUALIFIED = {
+    form.replace("\ufe0f", ""): form
+    for form, data in emoji.EMOJI_DATA.items()
+    if data["status"] == emoji.STATUS["fully_qualified"]
+}
 
 
 async def missing_board_permissions(
@@ -78,16 +84,7 @@ async def parse_emojis(text: str, guild_id: hikari.Snowflake, rest: hikari.api.R
             if is_text:
                 return "".join(token.chars for token in tokens)
             for token in tokens:
-                # Keyboards add or drop U+FE0F; Discord names a reaction by the fully qualified form.
-                bare = token.chars.replace("\ufe0f", "")
-                unicode = next(
-                    (
-                        form
-                        for form in (token.chars, bare, f"{bare}\ufe0f")
-                        if emoji.EMOJI_DATA.get(form, {}).get("status") == emoji.STATUS["fully_qualified"]
-                    ),
-                    None,
-                )
+                unicode = _FULLY_QUALIFIED.get(token.chars.replace("\ufe0f", ""))
                 if unicode is None:
                     return token.chars
                 emojis.append(Emoji(unicode=unicode))

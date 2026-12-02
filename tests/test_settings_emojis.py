@@ -103,7 +103,17 @@ async def test_emojis_split_emojis_written_together(
 
 
 @pytest.mark.parametrize(
-    ("typed", "kept"), [("⭐\ufe0f", "⭐"), ("❤", "❤\ufe0f"), ("❤\ufe0f", "❤\ufe0f"), ("👍🏽", "👍🏽")]
+    ("typed", "kept"),
+    [
+        ("⭐\ufe0f", "⭐"),
+        ("❤", "❤\ufe0f"),
+        ("❤\ufe0f", "❤\ufe0f"),
+        ("👍🏽", "👍🏽"),
+        ("🏳\u200d🌈", "🏳\ufe0f\u200d🌈"),
+        ("❤\u200d🔥", "❤\ufe0f\u200d🔥"),
+        ("1\u20e3", "1\ufe0f\u20e3"),
+    ],
+    ids=["star", "heart", "qualified-heart", "skin-tone", "rainbow-flag", "heart-on-fire", "keycap"],
 )
 async def test_emojis_store_the_form_discord_uses(bot: SettingsBot, hub: FakeHub, typed: str, kept: str) -> None:
     configs, _, _ = hub
