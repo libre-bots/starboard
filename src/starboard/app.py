@@ -7,6 +7,8 @@ import lightbulb
 import risa
 from librebots.kit import LOCALES, Catalog, Config
 
+ASSETS = Path(__file__).parent / "assets"
+EMOJIS = ASSETS / "emojis"
 EXTENSIONS = (
     "librebots.kit.ext.errors",
     "librebots.kit.ext.guilds",

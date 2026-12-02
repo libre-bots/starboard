@@ -64,21 +64,23 @@ reviews:
     - path: "src/starboard/**"
       instructions: >-
         LibreStarboard, a Discord bot built with hikari, lightbulb and risa on top of librebots-kit, keeping its
-        settings and data in the hub through the librebots-hub client. "python -m starboard" runs the gateway and
-        never registers commands or changes the bot's profile; "python -m starboard.setup" is a one-off step that
-        uses only the REST client, registers the slash commands, sets the avatar and banner unless APPLY_PROFILE is
-        off, and exits. Members who may manage a server change the starboard through the guild-only /settings group
-        (board, counting, emojis, language, reset); a value it refuses changes nothing. A process acts only for the
-        guilds of its own shards; flag code that assumes one process sees every guild. User-facing text comes from
-        the Fluent catalogs in src/starboard/locales, never from hard-coded strings, and every key exists in every
-        language. Replies are Components V2 containers built with risa that look like kit's: an accent bar in the
-        bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two sentences, at most one row of buttons at
-        the bottom. The settings panel in ext/settings/pages.py, which /settings overview, board, counting and emojis
-        answer with, is built richer on purpose: a ## header with the area's emoji and a -# subtitle, the bot's
-        avatar as a thumbnail on the overview, dividers around the settings, each setting as a bold label over its
-        value in a section with its button beside it, 🟢 and 🔴 for on and off, and one row to go back at the bottom.
-        Red replies of /settings put ❌ before the ### title and end with a -# line that says what to do. Only Discord
-        ids are stored or sent to the hub; flag logging or storing message contents, user names or tokens.
+        settings and data in the hub through the librebots-hub client. "python -m starboard" runs the gateway, loads the
+        application's emojis once at start and never registers commands, uploads emojis or changes the bot's profile;
+        "python -m starboard.setup" is a one-off step that uses only the REST client, registers the slash commands,
+        uploads the bot's emojis from src/starboard/assets/emojis with kit's ApplicationEmojis whatever APPLY_PROFILE
+        says, sets the avatar and banner unless APPLY_PROFILE is off, and exits. Members who may manage a server change
+        the starboard through the guild-only /settings group (board, counting, emojis, language, reset); a value it
+        refuses changes nothing. A process acts only for the guilds of its own shards; flag code that assumes one
+        process sees every guild. User-facing text comes from the Fluent catalogs in src/starboard/locales, never from
+        hard-coded strings, and every key exists in every language. Replies are Components V2 containers built with risa
+        that look like kit's: an accent bar in the bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two
+        sentences, at most one row of buttons at the bottom. The settings panel in ext/settings/pages.py, which
+        /settings overview, board, counting and emojis answer with, is built richer on purpose: a ## header with the
+        area's emoji and a -# subtitle, the bot's avatar as a thumbnail on the overview, dividers around the settings,
+        each setting as a bold label over its value in a section with its button beside it, 🟢 and 🔴 for on and off, and
+        one row to go back at the bottom. Red replies of /settings put ❌ before the ### title and end with a -# line
+        that says what to do. Only Discord ids are stored or sent to the hub; flag logging or storing message contents,
+        user names or tokens.
     - path: "tests/**"
       instructions: >-
         Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's

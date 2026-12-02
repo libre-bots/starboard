@@ -38,9 +38,11 @@ The bot and its set-up step read the same environment variables:
 | `LOG_LEVEL` | `DEBUG`, `INFO` (the default), `WARNING`, `ERROR`, `CRITICAL` or `TRACE_HIKARI` |
 | `APPLY_PROFILE` | `false` keeps the bot's avatar and banner as they are; the default is `true` |
 
-- `python -m starboard` runs the bot. It does not register commands or change the bot's profile.
-- `python -m starboard.setup` registers the slash commands, sets the bot's avatar and banner, and exits. Run it once
-  per rollout, before or beside the bot.
+- `python -m starboard` runs the bot. It does not register commands, upload emojis or change the bot's profile; it
+  reads the application's emojis once when it starts.
+- `python -m starboard.setup` registers the slash commands, uploads the bot's emojis from `src/starboard/assets/emojis`
+  as the application's emojis (removing any others the application has), sets the bot's avatar and banner, and exits.
+  `APPLY_PROFILE` only decides about the avatar and banner. Run it once per rollout, before or beside the bot.
 - `python -m starboard version` prints the version.
 
 ## Development

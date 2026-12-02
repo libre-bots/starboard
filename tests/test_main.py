@@ -3,13 +3,17 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Iterator
+from pathlib import Path
 from unittest.mock import create_autospec
 
+import grpc.aio
+import hikari
 import pytest
 from conftest import ENVIRONMENT
-from librebots.kit import HubUnavailableError, connect_hub
+from librebots.kit import ApplicationEmojis, Hub, HubUnavailableError, connect_hub
 
 from starboard import __main__ as bot_main
+from starboard.app import EMOJIS
 
 
 @pytest.fixture(autouse=True)
@@ -54,3 +58,37 @@ def test_a_hub_that_cannot_be_reached_stops_the_start(
     with caplog.at_level(logging.ERROR, logger="starboard"):
         assert bot_main.main([]) == 1
     assert "Not starting, because the hub cannot be used" in caplog.text
+
+
+def test_the_start_loads_the_emojis_before_the_shards_connect(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
+    hub = create_autospec(Hub, instance=True)
+    hub.channel = create_autospec(grpc.aio.Channel, instance=True)
+    monkeypatch.setattr(bot_main, "connect_hub", create_autospec(connect_hub, return_value=hub))
+    application = create_autospec(hikari.Application, instance=True)
+    loaded: list[tuple[hikari.SnowflakeishOr[hikari.PartialApplication], Path | None]] = []
+
+    async def fetch_application(_: hikari.impl.RESTClientImpl) -> hikari.Application:
+        return application
+
+    async def load(
+        _: ApplicationEmojis, owner: hikari.SnowflakeishOr[hikari.PartialApplication], folder: Path | None = None
+    ) -> None:
+        loaded.append((owner, folder))
+
+    async def start_until_the_shards_connect(bot: hikari.GatewayBot) -> None:
+        await bot.event_manager.dispatch(hikari.StartingEvent(app=bot), return_tasks=True)
+
+    def run(bot: hikari.GatewayBot, **_: object) -> None:
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(start_until_the_shards_connect(bot))
+        loop.close()
+
+    monkeypatch.setattr(hikari.impl.RESTClientImpl, "fetch_application", fetch_application)
+    # The real load would read src/starboard/assets/emojis, which only a checkout with the brand files has.
+    monkeypatch.setattr(ApplicationEmojis, "load", load)
+    monkeypatch.setattr(hikari.GatewayBot, "run", run)
+
+    assert bot_main.main([]) == 0
+    assert loaded == [(application, EMOJIS)]
