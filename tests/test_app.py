@@ -65,6 +65,18 @@ async def test_the_settings_group_is_named_in_english_and_german(config: Config)
         assert set(named.description_localizations) == {hikari.Locale.EN_US, hikari.Locale.DE}
 
 
+async def test_the_emoji_options_take_at_most_600_characters(config: Config) -> None:
+    _, client, catalog = build_bot(config, sync_commands=False)
+    await client.load_extensions(*EXTENSIONS)
+    (settings,) = [command for command in client.registered_commands if isinstance(command, lightbulb.Group)]
+
+    built = await settings.as_command_builder(hikari.Locale.EN_US, catalog.localization_provider)
+
+    assert isinstance(built, hikari.api.SlashCommandBuilder)
+    (emojis,) = [option for option in built.options if option.name == "emojis"]
+    assert {option.name: option.max_length for option in emojis.options or ()} == {"plus": 600, "minus": 600}
+
+
 def test_the_texts_load_in_english_and_german(config: Config) -> None:
     _, _, catalog = build_bot(config, sync_commands=False)
 

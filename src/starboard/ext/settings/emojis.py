@@ -17,6 +17,8 @@ from starboard.ext.settings.pages import emoji_markup, emojis_page, refusal
 __all__: list[str] = []
 
 _EMOJI_LIMIT = 10
+# Fits ten animated custom emojis with 32-character names, spaced.
+_TYPED_LIMIT = 600
 
 
 @settings.register
@@ -27,10 +29,18 @@ class _Emojis(
     localize=True,
 ):
     plus = lightbulb.string(
-        "starboard-cmd-emojis-plus.name", "starboard-cmd-emojis-plus.description", localize=True, default=None
+        "starboard-cmd-emojis-plus.name",
+        "starboard-cmd-emojis-plus.description",
+        localize=True,
+        default=None,
+        max_length=_TYPED_LIMIT,
     )
     minus = lightbulb.string(
-        "starboard-cmd-emojis-minus.name", "starboard-cmd-emojis-minus.description", localize=True, default=None
+        "starboard-cmd-emojis-minus.name",
+        "starboard-cmd-emojis-minus.description",
+        localize=True,
+        default=None,
+        max_length=_TYPED_LIMIT,
     )
 
     @lightbulb.invoke
