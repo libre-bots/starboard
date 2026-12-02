@@ -20,6 +20,7 @@ GUILD = hikari.Snowflake(100)
 CHANNEL = hikari.Snowflake(200)
 ME = hikari.Snowflake(300)
 PANEL_MESSAGE = hikari.Snowflake(700)
+AVATAR = "https://cdn.discordapp.com/avatars/300/starboard.png"
 STARBOARD = BotInfo(
     name="LibreStarboard",
     hub_name="starboard",
@@ -39,6 +40,9 @@ type FakeHub = tuple[FakeConfigService, FakeGuildService, Hub]
 
 
 class Screen:
+    """What a message shows. A section's accessory is kept under the first line of its text without the markdown,
+    such as `Status` for a section that starts with `**Status**`."""
+
     def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
         (container,) = components
         self.payload, _ = container.build()
@@ -46,10 +50,17 @@ class Screen:
         self.texts: list[str] = []
         self.buttons: dict[str, dict[str, Any]] = {}
         self.selects: dict[str, dict[str, Any]] = {}
+        self.sections: dict[str, dict[str, Any]] = {}
         self.rows: list[list[str]] = []
+        self.kinds: list[hikari.ComponentType] = []
         for child in self.payload["components"]:
+            self.kinds.append(hikari.ComponentType(child["type"]))
             if child["type"] == hikari.ComponentType.TEXT_DISPLAY:
                 self.texts.append(child["content"])
+            elif child["type"] == hikari.ComponentType.SECTION:
+                contents = [text["content"] for text in child["components"]]
+                self.texts.extend(contents)
+                self.sections[contents[0].partition("\n")[0].strip("*# ")] = child["accessory"]
             elif child["type"] == hikari.ComponentType.ACTION_ROW:
                 self.rows.append([item.get("label") or item["placeholder"] for item in child["components"]])
                 for item in child["components"]:
@@ -57,6 +68,11 @@ class Screen:
                         self.buttons[item["label"]] = item
                     else:
                         self.selects[item["placeholder"]] = item
+
+    @property
+    def size(self) -> int:
+        """The components Discord counts against its limit of 40, nested ones included."""
+        return counted(self.payload)
 
 
 class Modal:
@@ -83,7 +99,14 @@ def numbered(payload: Mapping[str, Any], ids: Iterator[int]) -> dict[str, Any]:
     found = {**payload, "id": next(ids)}
     if "components" in payload:
         found["components"] = [numbered(child, ids) for child in payload["components"]]
+    if "accessory" in payload:
+        found["accessory"] = numbered(payload["accessory"], ids)
     return found
+
+
+def counted(payload: Mapping[str, Any]) -> int:
+    nested = [*payload.get("components", ()), *([payload["accessory"]] if "accessory" in payload else [])]
+    return 1 + sum(counted(child) for child in nested)
 
 
 class SettingsBot:
@@ -96,9 +119,10 @@ class SettingsBot:
         app.event_manager = self.events = hikari.impl.EventManagerImpl(
             self.entities, hikari.impl.EventFactoryImpl(app), hikari.Intents.NONE
         )
-        me = create_autospec(hikari.OwnUser, instance=True)
-        me.id = ME
-        app.get_me.return_value = me
+        self.me = create_autospec(hikari.OwnUser, instance=True)
+        self.me.id = ME
+        self.me.display_avatar_url = hikari.URL(AVATAR)
+        app.get_me.side_effect = lambda: self.me
         self.roles = {GUILD: role(GUILD, BOARD_PERMISSIONS)}
         self.cache.get_roles_view_for_guild.return_value = self.roles
         self.channel = create_autospec(hikari.GuildTextChannel, instance=True)
@@ -149,9 +173,12 @@ class SettingsBot:
     async def click(
         self, screen: Screen, name: str, *values: str, locale: hikari.Locale = hikari.Locale.EN_US
     ) -> NonCallableMagicMock:
-        """Click the button labelled `name`, or pick `values` in the select menu with that placeholder."""
+        """Click the button labelled `name` or beside the section headed `name`, or pick `values` in the select menu
+        with that placeholder."""
         interaction = create_autospec(hikari.ComponentInteraction, instance=True)
-        interaction.custom_id = (screen.buttons.get(name) or screen.selects[name])["custom_id"]
+        interaction.custom_id = (screen.buttons.get(name) or screen.sections.get(name) or screen.selects[name])[
+            "custom_id"
+        ]
         interaction.values = values
         interaction.message = self.message_showing(screen)
         interaction.guild_id = GUILD

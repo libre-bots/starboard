@@ -82,6 +82,8 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         ],
     ) -> starboard_pb2.UpdateSettingsResponse:
         self.updates.append(request)
+        if self.unavailable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
         if request.settings.guild_id in self.unregistered:
             self.unregistered.discard(request.settings.guild_id)
             await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
