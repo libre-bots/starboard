@@ -71,7 +71,19 @@ reviews:
         says, sets the avatar and banner unless APPLY_PROFILE is off, and exits. Members who may manage a server change
         the starboard through the guild-only /settings group (board, counting, emojis, language, reset); a value it
         refuses changes nothing. A process acts only for the guilds of its own shards; flag code that assumes one
-        process sees every guild. User-facing text comes from the Fluent catalogs in src/starboard/locales, never from
+        process sees every guild. The gateway intents are guilds, guild messages, guild message reactions and message
+        content. ext/stars turns reactions into posts: a reaction with a board emoji, on a message or on its post (found
+        through GetEntry), goes to that message's task in MessageTasks (one task per message, a wait of about a second
+        that folds its events, a limit on steps at once, finishing within a time limit on StoppingEvent before the hub
+        closes). A step reads the original over REST, counts each person once per board emoji across the original and
+        its post (bots never, the author only with self_stars), reports with ReportStars and does what it answers;
+        ConfirmPost is tried again for about a minute while the hub is unavailable, a post the hub does not keep is
+        deleted, and different confirmed counts run the step again. Posts are a Components V2 container built in
+        ext/stars/posts.py in the guild's language, sent without pinging anyone, one at a time per board channel; the
+        only delete function reads a message first, deletes only the bot's own, and confirms with ConfirmPostDeleted
+        unless Discord refused. Flag a gateway handler that calls Discord or the hub for a reaction it could drop
+        first, a step that can overlap another of the same message, and a post that could ping. User-facing text comes
+        from the Fluent catalogs in src/starboard/locales, never from
         hard-coded strings, and every key exists in every language. Replies are Components V2 containers built with risa
         that look like kit's: an accent bar in the bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two
         sentences, at most one row of buttons at the bottom. The settings panel in ext/settings/pages.py, which
@@ -94,7 +106,9 @@ reviews:
         Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's
         and kit's types; hikari objects that open no connection, such as a GatewayBot that is never started, may be
         real. The hub is stood in for by the fakes in tests/hub_fakes.py, served in-process over gRPC on
-        localhost, so the real hub client and its error handling run; do not ask to replace them with mocks. Flag
+        localhost, so the real hub client and its error handling run; do not ask to replace them with mocks.
+        tests/stars_bot.py stands in for Discord as the engine sees it (messages, their reactors, channels, posts) and
+        builds the engine on it. Waits are tested with stand-ins for asyncio.sleep, never with real time. Flag
         sleeps used for synchronisation and tests that only assert that a call did not raise; a poll bounded by a
         timeout is fine where the code under test offers nothing to await, such as the config cache.
     - path: "Dockerfile"
