@@ -57,7 +57,8 @@ reviews:
         Flag Any leaking into signatures, casts and "type: ignore" without a stated reason, and missing return
         types. In async code flag blocking calls (time.sleep, synchronous file or network I/O, subprocess.run),
         tasks created without keeping a reference or handling their exceptions, and locks held across awaits that
-        call the network. Flag "except Exception" or bare except that hides failures, mutable default arguments,
+        call the network, unless the lock keeps a read and the write that depends on it together. Flag "except
+        Exception" or bare except that hides failures, mutable default arguments,
         and work done at import time. Tests check behaviour through public interfaces, not private attributes, and
         never wait on wall-clock time without a timeout.
     - path: "src/starboard/**"
