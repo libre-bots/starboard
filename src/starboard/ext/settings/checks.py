@@ -9,7 +9,6 @@ from librebots.starboard.v1.starboard_pb2 import Emoji
 
 __all__ = ["BOARD_PERMISSIONS", "missing_board_permissions", "parse_emojis"]
 
-# What the bot needs in the board channel to post, react and upload, with the text that names each permission.
 BOARD_PERMISSIONS = {
     hikari.Permissions.VIEW_CHANNEL: "starboard-permission-view-channel",
     hikari.Permissions.SEND_MESSAGES: "starboard-permission-send-messages",

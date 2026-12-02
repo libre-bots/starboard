@@ -25,7 +25,6 @@ from starboard.ext.settings.reset import ResetQuestion, reset_after_the_typed_na
 __all__ = ["loader"]
 
 _LOGGER = logging.getLogger(__name__)
-# Hub reasons a server can fix by choosing something else, with the text that says what.
 _REFUSED_SETTINGS = {
     "REASON_INVALID_EMOJI": "starboard-error-emoji",
     "REASON_INVALID_THRESHOLD": "starboard-error-threshold",
