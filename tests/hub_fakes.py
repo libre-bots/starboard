@@ -131,8 +131,9 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
     `GetEntry` finds an entry of `entries` by the id of its original, its post or its count message, and shows up in
     `lookups`. `ReportStars` shows up in `reports` and answers with the next of `answers`, `ACTION_NONE` when none is
     left. `ConfirmPost` shows up in `confirmations`; it fails with `UNAVAILABLE` while `unavailable` is above 0,
-    counting it down, and otherwise answers `confirmed`, by default a kept post with the counts last reported.
-    `ConfirmPostDeleted` shows up in `deleted`. With `broken` set, `GetEntry` and `ReportStars` fail with `INTERNAL`.
+    counting it down, and otherwise answers `confirmed`, by default a kept post with the counts last reported for
+    that message. `ConfirmPostDeleted` shows up in `deleted`, or fails with `UNAVAILABLE` while `deletions_fail`.
+    With `broken` set, `GetEntry` and `ReportStars` fail with `INTERNAL`.
     """
 
     def __init__(self) -> None:
@@ -144,6 +145,7 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
         self.confirmed: starboard_pb2.ConfirmPostResponse | None = None
         self.unavailable = 0
         self.deleted: list[starboard_pb2.ConfirmPostDeletedRequest] = []
+        self.deletions_fail = False
         self.broken = False
 
     async def GetEntry(
@@ -190,7 +192,11 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
             await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
         if self.confirmed is not None:
             return self.confirmed
-        last = self.reports[-1]
+        last = next(
+            report
+            for report in reversed(self.reports)
+            if (report.guild_id, report.message_id) == (request.guild_id, request.message_id)
+        )
         return starboard_pb2.ConfirmPostResponse(kept=True, upvotes=last.upvotes, downvotes=last.downvotes)
 
     async def RemoveEntry(
@@ -227,6 +233,8 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
             starboard_pb2.ConfirmPostDeletedRequest, Awaitable[starboard_pb2.ConfirmPostDeletedResponse]
         ],
     ) -> starboard_pb2.ConfirmPostDeletedResponse:
+        if self.deletions_fail:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
         self.deleted.append(request)
         return starboard_pb2.ConfirmPostDeletedResponse()
 

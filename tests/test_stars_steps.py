@@ -12,6 +12,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     ACTION_MOVE,
     ACTION_UPDATE,
     JUMP_LINK_BUTTON,
+    Config,
     ConfirmPostDeletedRequest,
     ConfirmPostRequest,
     ConfirmPostResponse,
@@ -438,7 +439,7 @@ async def test_posts_to_one_board_channel_are_sent_one_at_a_time(
     assert [int(reaction.args[1]) for reaction in starred.rest.add_reaction.await_args_list] == [9000, 9001]
 
 
-async def test_a_post_in_a_former_board_channel_is_not_reported_as_a_message(
+async def test_a_post_in_a_former_board_channel_hands_its_stars_to_the_original(
     engine: Engine, discord: Discord, stars_hub: StarsHub
 ) -> None:
     entries, _, _ = stars_hub
@@ -446,6 +447,85 @@ async def test_a_post_in_a_former_board_channel_is_not_reported_as_a_message(
     discord.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
     discord.react(POST, STAR, *people(5))
 
-    await engine.stars.count_report_and_act(StarsChanged(guild_id=GUILD, channel_id=OLD_BOARD, message_id=POST))
+    follow_up = await engine.stars.count_report_and_act(
+        StarsChanged(guild_id=GUILD, channel_id=OLD_BOARD, message_id=POST)
+    )
+
+    assert follow_up == EVENT
+    assert entries.reports == []
+
+
+async def test_a_post_discord_refuses_to_read_stops_the_step(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(entry_with_post())
+    starred.add(message(POST, BOARD, user(ME, "librestarboard", bot=True), ""))
+    fetch = starred.rest.fetch_message.side_effect
+
+    async def refuse_the_post(channel_id: int, message_id: int) -> hikari.Message:
+        if message_id == POST:
+            raise hikari.ForbiddenError(url="", headers={}, raw_body="", message="Missing Access", code=50001)
+        return await fetch(channel_id, message_id)
+
+    starred.rest.fetch_message.side_effect = refuse_the_post
+
+    await engine.stars.count_report_and_act(EVENT)
 
     assert entries.reports == []
+
+
+async def test_a_post_that_is_gone_counts_only_the_original(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(entry_with_post())
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    assert entries.reports == [report(3)]
+
+
+async def test_move_sends_the_new_post_when_the_old_ones_deletion_is_not_confirmed(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.deletions_fail = True
+    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.answers.append(
+        ReportStarsResponse(action=ACTION_MOVE, claim_token=78, old_post=Post(channel_id=OLD_BOARD, message_id=POST))
+    )
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    starred.rest.delete_message.assert_awaited_once_with(OLD_BOARD, POST)
+    ((board, _),) = starred.sent_posts()
+    assert board == BOARD
+    assert len(entries.confirmations) == 1
+
+
+@pytest.mark.parametrize("later", [board_config(enabled=False), board_config(channel_id=OLD_BOARD)])
+async def test_a_board_switched_off_or_moved_during_the_step_gets_no_new_post(
+    engine: Engine, starred: Discord, stars_hub: StarsHub, later: Config
+) -> None:
+    entries, _, _ = stars_hub
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+    engine.config_cache.get.side_effect = [board_config(), later]
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    starred.rest.create_message.assert_not_awaited()
+    assert entries.confirmations == []
+
+
+@pytest.mark.parametrize("later", [board_config(enabled=False), board_config(channel_id=OLD_BOARD)])
+async def test_a_board_switched_off_or_moved_during_the_step_keeps_its_post_as_it_is(
+    engine: Engine, starred: Discord, stars_hub: StarsHub, later: Config
+) -> None:
+    entries, _, _ = stars_hub
+    entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
+    engine.config_cache.get.side_effect = [board_config(), later]
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    starred.rest.edit_message.assert_not_awaited()

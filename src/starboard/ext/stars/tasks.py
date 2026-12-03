@@ -23,15 +23,16 @@ class StarsChanged(msgspec.Struct, frozen=True):
 class MessageTasks:
     """One task per message that has events to handle, so that the steps of a message never overlap.
 
-    The first event of a message starts its task and later ones queue behind it. The task waits `wait` seconds, folds
-    every "stars changed" of the message that arrived meanwhile into one, and runs `step` with it; it ends when its
-    queue is empty. At most `limit` steps run at once; the other tasks wait with their events queued. `sleep` waits
-    the seconds it is given, `asyncio.sleep` unless a test stands in for it.
+    The first event of a message starts its task and later ones queue behind it. The task waits `wait` seconds,
+    folds every "stars changed" of the message that arrived meanwhile into one, and runs `step` with it; an event
+    the step returns is handed over to its own message's task. A task ends when its queue is empty. At most `limit`
+    steps run at once; the other tasks wait with their events queued. `sleep` waits the seconds it is given,
+    `asyncio.sleep` unless a test stands in for it.
     """
 
     def __init__(
         self,
-        step: Callable[[StarsChanged], Awaitable[None]],
+        step: Callable[[StarsChanged], Awaitable[StarsChanged | None]],
         *,
         wait: float = 1,
         limit: int = 10,
@@ -89,9 +90,12 @@ class MessageTasks:
                     while queue and queue[0] == event:
                         queue.popleft()
                     try:
-                        await self._step(event)
+                        follow_up = await self._step(event)
                     except Exception:
                         _LOGGER.exception("A step for message %s of guild %s failed", event.message_id, event.guild_id)
+                        follow_up = None
+                if follow_up is not None:
+                    self.hand_over(follow_up)
         finally:
             # Nothing awaits between the queue running empty and this, so no event can slip in unseen.
             del self._queues[key]

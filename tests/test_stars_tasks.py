@@ -46,8 +46,9 @@ class Steps:
         self.running = 0
         self.most_running = 0
         self.failing = False
+        self.follow_ups: dict[StarsChanged, StarsChanged] = {}
 
-    async def step(self, event: StarsChanged) -> None:
+    async def step(self, event: StarsChanged) -> StarsChanged | None:
         self.running += 1
         self.most_running = max(self.most_running, self.running)
         self.started.put_nowait(event)
@@ -58,6 +59,7 @@ class Steps:
         finally:
             self.running -= 1
         self.finished.put_nowait(event)
+        return self.follow_ups.get(event)
 
     async def next_started(self) -> StarsChanged:
         async with asyncio.timeout(2):
@@ -206,3 +208,17 @@ async def test_closing_cancels_steps_that_take_too_long(
     assert steps.finished.empty()
     assert len(tasks) == 0
     assert "Cancelling 2 message tasks that did not finish within 0 seconds" in caplog.text
+
+
+async def test_an_event_a_step_returns_goes_to_its_own_message(tasks: MessageTasks, clock: Clock, steps: Steps) -> None:
+    steps.follow_ups[A] = B
+    tasks.hand_over(A)
+    await clock.wake()
+    await steps.next_started()
+
+    assert await steps.let_one_finish() == A
+    assert len(tasks) == 1
+    await clock.wake()
+    assert await steps.next_started() == B
+    await steps.let_one_finish()
+    assert len(tasks) == 0

@@ -63,22 +63,23 @@ class StarsToPosts:
         self._board_locks: collections.defaultdict[int, asyncio.Lock] = collections.defaultdict(asyncio.Lock)
         self._logged_settings: set[tuple[int, str]] = set()
 
-    async def count_report_and_act(self, event: StarsChanged) -> None:
+    async def count_report_and_act(self, event: StarsChanged) -> StarsChanged | None:
         """Count the stars of the message, report them with `ReportStars` and do what the hub answers.
 
         Runs again when `ConfirmPost` returns other counts than the new post shows. Stops without a report when the
         guild has no enabled board, when the message cannot be read, and when a message without an entry cannot
-        reach the required count. Logs what Discord or the hub refused and stops.
+        reach the required count. Logs what Discord or the hub refused and stops. Returns the event of the original
+        when the message turns out to be a post in a former board channel, whose stars count for its original.
         """
         guild_id, rest = event.guild_id, self._bot.rest
         try:
             while True:
                 config = self._configs.get(guild_id)
                 if config is None or not config.settings.enabled or not config.settings.channel_id:
-                    return
+                    return None
                 original = await self._fetch_message_or_none(event.channel_id, event.message_id)
                 if original is None:
-                    return
+                    return None
                 found = await call_hub(
                     "GetEntry",
                     self._entries.GetEntry(
@@ -87,14 +88,13 @@ class StarsToPosts:
                 )
                 entry = found.entry if found.HasField("entry") else None
                 if entry is not None and entry.message_id != original.id:
-                    # A post in a former board channel; its stars count when its original is counted next.
-                    return
+                    return StarsChanged(guild_id=guild_id, channel_id=entry.channel_id, message_id=entry.message_id)
                 if not await stars_can_count(self._bot, config.settings, original):
                     if entry is None:
-                        return
+                        return None
                     counts = Counts(upvotes=0, downvotes=0)
                 elif entry is None and not could_reach_required(config, original):
-                    return
+                    return None
                 else:
                     post = None
                     if entry is not None and entry.HasField("post"):
@@ -115,7 +115,7 @@ class StarsToPosts:
                 )
                 answer = await call_hub("ReportStars", self._entries.ReportStars(request, timeout=_HUB_TIMEOUT))
                 if not await self.act_on_answer(guild_id, answer, config, original, counts):
-                    return
+                    return None
                 _LOGGER.info(
                     "Counting message %s of guild %s again, because its post shows old counts", original.id, guild_id
                 )
@@ -125,6 +125,7 @@ class StarsToPosts:
             _LOGGER.warning(
                 "Stopped counting message %s of guild %s: Discord answered %s", event.message_id, guild_id, exc
             )
+        return None
 
     async def act_on_answer(
         self, guild_id: int, answer: ReportStarsResponse, config: Config, original: hikari.Message, counts: Counts
@@ -134,7 +135,11 @@ class StarsToPosts:
             case Action.ACTION_CREATE:
                 return await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts)
             case Action.ACTION_MOVE:
-                await self.delete_post(guild_id, answer.old_post)
+                try:
+                    await self.delete_post(guild_id, answer.old_post)
+                except HubError as exc:
+                    # The hub hands an unconfirmed deletion out again through TakePostsToDelete.
+                    _LOGGER.warning("Moving the post of message %s of guild %s on: %s", original.id, guild_id, exc)
                 return await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts)
             case Action.ACTION_UPDATE:
                 await self.update_post(guild_id, answer.entry.post, config, original, counts)
@@ -155,6 +160,8 @@ class StarsToPosts:
         plus = plus_emoji(config, original)
         layout = await self.build_post(guild_id, config, original, counts, plus)
         async with self._board_locks[board]:
+            if not self._board_is_unchanged(guild_id, board):
+                return False
             # A post shows the original's mentions without pinging anyone again.
             post = await rest.create_message(
                 board, **ui.render(layout), user_mentions=False, role_mentions=False, mentions_everyone=False
@@ -197,6 +204,8 @@ class StarsToPosts:
     ) -> None:
         """Edit the post to show the message and its counts as they are now; a post that is gone is left alone."""
         layout = await self.build_post(guild_id, config, original, counts, plus_emoji(config, original))
+        if not self._board_is_unchanged(guild_id, config.settings.channel_id):
+            return
         try:
             await self._bot.rest.edit_message(
                 post.channel_id,
@@ -236,9 +245,16 @@ class StarsToPosts:
         locale = await self._languages.locale(guild_id)
         return post_layout(original, guild_id, counts, config, plus, self._catalog, locale, self._accent)
 
+    def _board_is_unchanged(self, guild_id: int, board: int) -> bool:
+        config = self._configs.get(guild_id)
+        if config is not None and config.settings.enabled and config.settings.channel_id == board:
+            return True
+        _LOGGER.info("Left the post of guild %s alone, because its board was switched off or moved", guild_id)
+        return False
+
     async def _fetch_message_or_none(self, channel_id: int, message_id: int) -> hikari.Message | None:
         try:
             return await self._bot.rest.fetch_message(channel_id, message_id)
-        except (hikari.NotFoundError, hikari.ForbiddenError) as exc:
-            _LOGGER.info("Cannot read message %s in channel %s: %s", message_id, channel_id, exc.message)
+        except hikari.NotFoundError:
+            _LOGGER.info("Message %s in channel %s is gone", message_id, channel_id)
             return None

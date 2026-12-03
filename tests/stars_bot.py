@@ -271,7 +271,7 @@ class Engine:
         self.configs: dict[int, Config] = {GUILD: board_config()}
         cache = create_autospec(ConfigCache, instance=True)
         cache.get.side_effect = self.configs.get
-        self.config_cache: ConfigCache = cache
+        self.config_cache = cache
         self.catalog = Catalog.load(LOCALES, Path(starboard.__file__).parent / "locales")
         self.texts = create_autospec(Catalog, instance=True)
         self.texts.text.side_effect = self.catalog.text
