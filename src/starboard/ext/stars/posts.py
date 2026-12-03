@@ -32,9 +32,6 @@ _TITLE_LIMIT = 80
 _LINKED_TITLE_LIMIT = 180
 _DESCRIPTION_LIMIT = 100
 _EMBED_LIMIT = 250
-# Beside a thumbnail, Discord wraps text at about 50 characters, and the thumbnail is as tall as three lines.
-_LINE_WIDTH = 50
-_LINES_BESIDE_AVATAR = 3
 _MEDIA_TYPES = ("image/", "video/")
 _MEDIA_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".mp4", ".mov", ".webm")
 _MARKDOWN = re.compile(r"([\\*_~`|\[\]()])")
@@ -61,10 +58,10 @@ def post_layout(
 ) -> list[ui.TopLevelComponent]:
     """The post of `original` on the board, with its texts in the guild's language `locale`.
 
-    A line with `plus`, the count and the link to the original, then a container with the author's name (and avatar
-    when enough text stands beside it), the replied-to message as a snippet, the text up to `max_content` characters,
-    link previews in short, one gallery with up to `max_images` images and the pictures of up to `max_embeds` embeds,
-    and the time. The text is cut further when the message would hold more than Discord's 4000 characters of text.
+    A line with `plus`, the count and the link to the original, then a container with the author's name and
+    avatar, the replied-to message as a snippet, the text up to `max_content` characters, link previews in short, one
+    gallery with up to `max_images` images and the pictures of up to `max_embeds` embeds, and the time. The text is
+    cut further when the message would hold more than Discord's 4000 characters of text.
     """
     settings = config.settings
     author = original.author
@@ -146,13 +143,10 @@ def post_layout(
     room = TEXT_LIMIT - sum(len(text) for text in (count_line, heading, *previews, files, when)) - 1
     content = _cut(content, min(settings.max_content, room))
     text = f"{heading}\n{content}" if content else heading
-    top: ui.ContainerChild = ui.TextDisplay(text)
-    if sum(1 + len(line) // _LINE_WIDTH for line in text.splitlines()) >= _LINES_BESIDE_AVATAR:
-        avatar = ui.Thumbnail(
-            str(author.display_avatar_url), description=catalog.text(locale, "starboard-post.avatar", author=name)
-        )
-        top = ui.Section(ui.TextDisplay(text), accessory=avatar)
-    children: list[ui.ContainerChild] = [top]
+    avatar = ui.Thumbnail(
+        str(author.display_avatar_url), description=catalog.text(locale, "starboard-post.avatar", author=name)
+    )
+    children: list[ui.ContainerChild] = [ui.Section(ui.TextDisplay(text), accessory=avatar)]
     children.extend(ui.TextDisplay(preview) for preview in previews)
     if media:
         children.append(ui.MediaGallery(*media))

@@ -401,9 +401,9 @@ async def test_posts_to_one_board_channel_are_sent_one_at_a_time(
     second = StarsChanged(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL + 1)
     starred.react(ORIGINAL + 1, STAR, *people(3))
     entries.answers.extend(ReportStarsResponse(action=ACTION_CREATE, claim_token=token) for token in (77, 78))
-    # Text long enough to stand beside the avatar, whose alt text is the last text a post asks for.
+    # The avatar's alt text is the last text a post asks for.
     for message_id in (ORIGINAL, ORIGINAL + 1):
-        starred.add(message(message_id, content="A message long enough to stand beside the avatar of its author"))
+        starred.add(message(message_id))
     first_sent, second_built, reacting = asyncio.Event(), asyncio.Event(), asyncio.Event()
     send = starred.rest.create_message.side_effect
     order: list[str] = []

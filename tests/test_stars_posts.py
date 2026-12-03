@@ -26,7 +26,6 @@ STAR = "⭐"
 THREE = Counts(upvotes=3, downvotes=0)
 COUNT_LINE = f"{STAR} **3** | {LINK}"
 TIME = f"-# <t:{int(datetime.fromisoformat(WHEN).timestamp())}:f>"
-LONG_TEXT = "A message long enough to stand beside the avatar of its author"
 KLIPY = "https://klipy.com/gifs/dancing-star"
 
 
@@ -72,14 +71,12 @@ async def test_shows_the_count_above_and_the_message_with_its_time_below(engine:
     assert post.count_line == COUNT_LINE
     assert post.accent == ACCENT
     assert post.texts == ["**Alice**\nLook at this", TIME]
-    assert post.kinds == [hikari.ComponentType.TEXT_DISPLAY, hikari.ComponentType.TEXT_DISPLAY]
-
-
-async def test_shows_the_avatar_beside_text_long_enough_to_fill_its_height(engine: Engine, discord: Discord) -> None:
-    post = shown(engine, discord, message(content=LONG_TEXT))
-
     assert post.kinds == [hikari.ComponentType.SECTION, hikari.ComponentType.TEXT_DISPLAY]
-    assert post.texts == [f"**Alice**\n{LONG_TEXT}", TIME]
+
+
+async def test_shows_the_avatar_beside_the_name(engine: Engine, discord: Discord) -> None:
+    post = shown(engine, discord, message())
+
     assert post.thumbnail["media"]["url"].startswith("https://cdn.discordapp.com/embed/avatars/")
     assert post.thumbnail["description"] == "Alice's avatar"
 
