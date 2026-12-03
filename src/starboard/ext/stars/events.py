@@ -33,7 +33,7 @@ async def hand_reaction_to_its_message(
     config = configs.get(event.guild_id)
     if config is None or not config.settings.enabled or not config.settings.channel_id:
         return
-    if not any(is_board_emoji(board.emoji, event.emoji_name, event.emoji_id) for board in config.emojis):
+    if not any(is_board_emoji(board_emoji.emoji, event.emoji_name, event.emoji_id) for board_emoji in config.emojis):
         return
     me = bot.get_me()
     if (me is not None and event.user_id == me.id) or (
@@ -56,5 +56,6 @@ async def hand_reaction_to_its_message(
         )
         return
     if found.HasField("entry"):
-        entry = found.entry
-        tasks.hand_over(StarsChanged(guild_id=event.guild_id, channel_id=entry.channel_id, message_id=entry.message_id))
+        tasks.hand_over(
+            StarsChanged(guild_id=event.guild_id, channel_id=found.entry.channel_id, message_id=found.entry.message_id)
+        )

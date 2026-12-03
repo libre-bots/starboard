@@ -184,6 +184,25 @@ async def test_closing_lets_running_steps_finish(tasks: MessageTasks, clock: Clo
     assert len(tasks) == 0
 
 
+async def test_closing_still_handles_the_event_a_running_step_returns(
+    tasks: MessageTasks, clock: Clock, steps: Steps
+) -> None:
+    steps.follow_ups[A] = B
+    tasks.hand_over(A)
+    await clock.wake()
+    await steps.next_started()
+
+    closing = asyncio.create_task(tasks.close(timeout=2))
+    assert await steps.let_one_finish() == A
+    await clock.wake()
+    assert await steps.next_started() == B
+    await steps.let_one_finish()
+    async with asyncio.timeout(2):
+        await closing
+
+    assert len(tasks) == 0
+
+
 async def test_takes_no_events_once_closed(tasks: MessageTasks, steps: Steps) -> None:
     await tasks.close(timeout=2)
 

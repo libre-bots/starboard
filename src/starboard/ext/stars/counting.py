@@ -32,7 +32,11 @@ async def count_stars(
             continue
         for reaction in message.reactions:
             index = next(
-                (index for index, board in enumerate(config.emojis) if is_board_emoji(board.emoji, reaction.emoji)),
+                (
+                    index
+                    for index, board_emoji in enumerate(config.emojis)
+                    if is_board_emoji(board_emoji.emoji, reaction.emoji)
+                ),
                 None,
             )
             if index is None:
@@ -52,10 +56,10 @@ async def count_stars(
                         reactors[index].add(user.id)
 
     upvotes = downvotes = 0
-    for people, board in zip(reactors, config.emojis, strict=True):
-        if board.kind == EMOJI_KIND_UP:
+    for people, board_emoji in zip(reactors, config.emojis, strict=True):
+        if board_emoji.kind == EMOJI_KIND_UP:
             upvotes += len(people)
-        elif board.kind == EMOJI_KIND_DOWN:
+        elif board_emoji.kind == EMOJI_KIND_DOWN:
             downvotes += len(people)
     return Counts(upvotes=upvotes, downvotes=downvotes)
 
@@ -67,7 +71,10 @@ def could_reach_required(config: Config, original: hikari.Message) -> bool:
     """
     most = 0
     for reaction in original.reactions:
-        if any(board.kind == EMOJI_KIND_UP and is_board_emoji(board.emoji, reaction.emoji) for board in config.emojis):
+        if any(
+            board_emoji.kind == EMOJI_KIND_UP and is_board_emoji(board_emoji.emoji, reaction.emoji)
+            for board_emoji in config.emojis
+        ):
             most += reaction.count - reaction.is_me - reaction.is_me_burst
     return most >= config.settings.required
 
@@ -83,19 +90,19 @@ async def stars_can_count(bot: hikari.GatewayBot, settings: Settings, original: 
     return not await _is_age_restricted(bot, original.channel_id) or await _is_age_restricted(bot, settings.channel_id)
 
 
-def is_board_emoji(board: Emoji, emoji: hikari.Emoji | str | None, emoji_id: int | None = None) -> bool:
-    """Whether a reaction's emoji is the board emoji `board`.
+def is_board_emoji(stored: Emoji, emoji: hikari.Emoji | str | None, emoji_id: int | None = None) -> bool:
+    """Whether a reaction's emoji is the board emoji `stored`.
 
     Takes the emoji of a reaction, or the name and the id a reaction event gives. Unicode emojis match with and
     without U+FE0F, which Discord's reaction names and the stored emojis do not always agree on.
     """
     if isinstance(emoji, hikari.CustomEmoji):
         emoji_id = emoji.id
-    if board.HasField("custom_id"):
-        return emoji_id == board.custom_id
+    if stored.HasField("custom_id"):
+        return emoji_id == stored.custom_id
     if emoji_id is not None or emoji is None:
         return False
-    return str(emoji).replace("️", "") == board.unicode.replace("️", "")
+    return str(emoji).replace("\ufe0f", "") == stored.unicode.replace("\ufe0f", "")
 
 
 async def _is_age_restricted(bot: hikari.GatewayBot, channel_id: int) -> bool:

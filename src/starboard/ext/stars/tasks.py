@@ -58,6 +58,28 @@ class MessageTasks:
         if self._closing:
             _LOGGER.debug("Dropped an event for message %s, because the bot is stopping", event.message_id)
             return
+        self._queue_event(event)
+
+    async def close(self, timeout: float) -> None:
+        """Take no more events and give the tasks up to `timeout` seconds to finish their queues; cancel the rest.
+
+        The events that running steps return are still handled within that time.
+        """
+        self._closing = True
+        try:
+            async with asyncio.timeout(timeout):
+                while self._tasks:
+                    await asyncio.wait(set(self._tasks))
+        except TimeoutError:
+            unfinished = set(self._tasks)
+            _LOGGER.warning(
+                "Cancelling %d message tasks that did not finish within %g seconds", len(unfinished), timeout
+            )
+            for task in unfinished:
+                task.cancel()
+            await asyncio.wait(unfinished)
+
+    def _queue_event(self, event: StarsChanged) -> None:
         key = (event.guild_id, event.message_id)
         if (queue := self._queues.get(key)) is not None:
             queue.append(event)
@@ -66,19 +88,6 @@ class MessageTasks:
         task = asyncio.create_task(self._work_through_queue(key), name=f"starboard message {event.message_id}")
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
-
-    async def close(self, timeout: float) -> None:
-        """Take no more events and give the tasks up to `timeout` seconds to finish their queues; cancel the rest."""
-        self._closing = True
-        if not self._tasks:
-            return
-        _, unfinished = await asyncio.wait(self._tasks, timeout=timeout)
-        if not unfinished:
-            return
-        _LOGGER.warning("Cancelling %d message tasks that did not finish within %g seconds", len(unfinished), timeout)
-        for task in unfinished:
-            task.cancel()
-        await asyncio.wait(unfinished)
 
     async def _work_through_queue(self, key: tuple[int, int]) -> None:
         queue = self._queues[key]
@@ -95,7 +104,7 @@ class MessageTasks:
                         _LOGGER.exception("A step for message %s of guild %s failed", event.message_id, event.guild_id)
                         follow_up = None
                 if follow_up is not None:
-                    self.hand_over(follow_up)
+                    self._queue_event(follow_up)
         finally:
             # Nothing awaits between the queue running empty and this, so no event can slip in unseen.
             del self._queues[key]

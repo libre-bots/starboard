@@ -164,21 +164,21 @@ def post_layout(
 
 def plus_emoji(config: Config, original: hikari.Message) -> hikari.UnicodeEmoji | hikari.CustomEmoji | None:
     """The board's first plus emoji, which the post shows its count with and the bot reacts with on the post."""
-    board = next((board.emoji for board in config.emojis if board.kind == EMOJI_KIND_UP), None)
-    if board is None:
+    plus = next((board_emoji.emoji for board_emoji in config.emojis if board_emoji.kind == EMOJI_KIND_UP), None)
+    if plus is None:
         return None
-    if not board.HasField("custom_id"):
-        return hikari.UnicodeEmoji(board.unicode)
+    if not plus.HasField("custom_id"):
+        return hikari.UnicodeEmoji(plus.unicode)
     # The hub keeps only the id; a reaction on the original knows the name and whether the emoji moves.
     reacted = next(
         (
             reaction.emoji
             for reaction in original.reactions
-            if isinstance(reaction.emoji, hikari.CustomEmoji) and reaction.emoji.id == board.custom_id
+            if isinstance(reaction.emoji, hikari.CustomEmoji) and reaction.emoji.id == plus.custom_id
         ),
         None,
     )
-    return reacted or hikari.CustomEmoji(id=hikari.Snowflake(board.custom_id), name="e", is_animated=False)
+    return reacted or hikari.CustomEmoji(id=hikari.Snowflake(plus.custom_id), name="e", is_animated=False)
 
 
 def settings_not_built_yet(config: Config) -> list[str]:

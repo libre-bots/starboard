@@ -85,7 +85,7 @@ async def test_reads_super_reactors_only_when_discord_reports_any(original: Disc
     assert kinds == [hikari.ReactionType.NORMAL]
 
 
-@pytest.mark.parametrize(("stored", "reacted"), [("❤️", "❤"), ("❤", "❤️")])
+@pytest.mark.parametrize(("stored", "reacted"), [("\u2764\ufe0f", "\u2764"), ("\u2764", "\u2764\ufe0f")])
 async def test_unicode_emojis_match_with_and_without_fe0f(original: Discord, stored: str, reacted: str) -> None:
     original.react(ORIGINAL, reacted, BOB)
     config = board_config()
