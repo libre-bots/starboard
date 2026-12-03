@@ -72,6 +72,8 @@ class MessageTasks:
                     await asyncio.wait(set(self._tasks))
         except TimeoutError:
             unfinished = set(self._tasks)
+            if not unfinished:
+                return
             _LOGGER.warning(
                 "Cancelling %d message tasks that did not finish within %g seconds", len(unfinished), timeout
             )
