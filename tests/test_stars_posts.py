@@ -423,3 +423,13 @@ def test_names_the_settings_posts_cannot_follow_yet() -> None:
         "react_on_post",
         "tiers",
     ]
+
+
+async def test_keeps_a_link_whose_media_finds_no_room_in_the_gallery(engine: Engine, discord: Discord) -> None:
+    files = [attachment(number, f"{number}.png", "image/png") for number in range(10)]
+    gif = preview(url=KLIPY, video=picture("https://static.klipy.com/star.mp4"))
+
+    post = shown(engine, discord, message(content=KLIPY, attachments=files, embeds=[gif]), board_config(max_images=10))
+
+    assert post.texts[0] == f"**Alice**\n{KLIPY}"
+    assert post.media == [file["url"] for file in files]

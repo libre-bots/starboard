@@ -107,7 +107,7 @@ def post_layout(
 
     content = shown.content or ""
     previews: list[str] = []
-    attached = len(media)
+    embedded: list[ui.MediaGalleryItem] = []
     for embed in shown.embeds[: settings.max_embeds]:
         # Discord plays a proxied video (a GIF, a video file) itself; a preview without text is an image link.
         if embed.video is not None and embed.video.proxy_url:
@@ -119,12 +119,12 @@ def post_layout(
             thumbnail = "" if embed.thumbnail is None else embed.thumbnail.url
             if looping is None and _ANIMATED_THUMBNAIL.fullmatch(thumbnail):
                 looping = thumbnail
-            media.append(ui.MediaGalleryItem(looping or video))
+            embedded.append(ui.MediaGalleryItem(looping or video))
             continue
         picture = embed.image or embed.thumbnail
         if not embed.title and not embed.description:
             if picture is not None:
-                media.append(ui.MediaGalleryItem(picture.url))
+                embedded.append(ui.MediaGalleryItem(picture.url))
             continue
         lines: list[str] = []
         if embed.title:
@@ -135,10 +135,12 @@ def post_layout(
             lines.append(f"> -# {_escape(_cut(' '.join(embed.description.split()), _DESCRIPTION_LIMIT))}")
         previews.append(_cut("\n".join(lines), _EMBED_LIMIT))
         if picture is not None:
-            media.append(ui.MediaGalleryItem(picture.url))
+            embedded.append(ui.MediaGalleryItem(picture.url))
     # The media or the preview Discord made of a message that is only a link stands for the link.
     only_a_link = len(content.split()) == 1 and content.strip().startswith(("https://", "http://"))
-    if only_a_link and (previews or len(media) > attached):
+    embedded = embedded[: _GALLERY_LIMIT - len(media)]
+    media.extend(embedded)
+    if only_a_link and (previews or embedded):
         content = ""
 
     room = TEXT_LIMIT - sum(len(text) for text in (count_line, heading, *previews, files, when)) - 1
@@ -153,7 +155,7 @@ def post_layout(
     children: list[ui.ContainerChild] = [top]
     children.extend(ui.TextDisplay(preview) for preview in previews)
     if media:
-        children.append(ui.MediaGallery(*media[:_GALLERY_LIMIT]))
+        children.append(ui.MediaGallery(*media))
     if files:
         children.append(ui.TextDisplay(files))
     children.append(ui.TextDisplay(when))
