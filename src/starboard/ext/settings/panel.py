@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import zlib
 from collections.abc import Awaitable, Callable
 
 import hikari
@@ -222,23 +223,26 @@ class Panel(risa.View):
     @risa.handler(defer=risa.AutoDefer.OFF)
     async def open_counting_modal(self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED) -> None:
         settings, locale = self.config.settings, self.locale
+        stored_required = str(settings.required)
+        stored_remove_at = str(settings.remove_at) if settings.HasField("remove_at") else ""
         required = hikari.impl.ModalActionRowBuilder().add_text_input(
             REQUIRED,
             catalog.text(locale, "starboard-counting-modal.required"),
             placeholder=catalog.text(locale, "starboard-counting-modal.required-hint"),
-            value=str(settings.required),
+            value=stored_required,
             max_length=4,
         )
         remove_at = hikari.impl.ModalActionRowBuilder().add_text_input(
             REMOVE_AT,
             catalog.text(locale, "starboard-counting-modal.remove-at"),
             placeholder=catalog.text(locale, "starboard-counting-modal.remove-at-hint"),
-            value=str(settings.remove_at) if settings.HasField("remove_at") else hikari.UNDEFINED,
+            value=stored_remove_at or hikari.UNDEFINED,
             required=False,
             max_length=4,
         )
         title = catalog.text(locale, "starboard-counting-modal.title")
-        await ctx.interaction.create_modal_response(title, COUNTING_MODAL, components=[required, remove_at])
+        custom_id = _modal_id(COUNTING_MODAL, stored_required, stored_remove_at)
+        await ctx.interaction.create_modal_response(title, custom_id, components=[required, remove_at])
 
     @risa.handler
     async def count_own_reactions(
@@ -269,23 +273,25 @@ class Panel(risa.View):
     @risa.handler(defer=risa.AutoDefer.OFF)
     async def open_emojis_modal(self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED) -> None:
         locale = self.locale
+        stored_plus, stored_minus = typed_emojis(self.config, EMOJI_KIND_UP), typed_emojis(self.config, EMOJI_KIND_DOWN)
         plus = hikari.impl.ModalActionRowBuilder().add_text_input(
             PLUS,
             catalog.text(locale, "starboard-emojis-modal.plus"),
             placeholder=catalog.text(locale, "starboard-emojis-modal.plus-hint"),
-            value=typed_emojis(self.config, EMOJI_KIND_UP) or hikari.UNDEFINED,
+            value=stored_plus or hikari.UNDEFINED,
             max_length=TYPED_EMOJIS_LIMIT,
         )
         minus = hikari.impl.ModalActionRowBuilder().add_text_input(
             MINUS,
             catalog.text(locale, "starboard-emojis-modal.minus"),
             placeholder=catalog.text(locale, "starboard-emojis-modal.minus-hint"),
-            value=typed_emojis(self.config, EMOJI_KIND_DOWN) or hikari.UNDEFINED,
+            value=stored_minus or hikari.UNDEFINED,
             required=False,
             max_length=TYPED_EMOJIS_LIMIT,
         )
         title = catalog.text(locale, "starboard-emojis-modal.title")
-        await ctx.interaction.create_modal_response(title, EMOJIS_MODAL, components=[plus, minus])
+        custom_id = _modal_id(EMOJIS_MODAL, stored_plus, stored_minus)
+        await ctx.interaction.create_modal_response(title, custom_id, components=[plus, minus])
 
     @risa.handler
     async def choose_language(
@@ -314,3 +320,8 @@ def _switch_button(
         emoji=icons.emoji("toggle_on" if on else "toggle_off"),
         style=hikari.ButtonStyle.SECONDARY,
     )
+
+
+def _modal_id(name: str, *prefilled: str) -> str:
+    # Discord brings back an unsent draft of a modal with the same custom id instead of the values sent.
+    return f"{name}:{zlib.crc32('\n'.join(prefilled).encode()):08x}"

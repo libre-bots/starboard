@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from librebots.kit import Config
 
-pytest_plugins = ["settings_bot"]
+pytest_plugins = ["settings_bot", "stars_bot"]
 
 ENVIRONMENT = {
     "DISCORD_TOKEN": "MTIzNDU2Nzg5MDEyMzQ1Njc4.GabcDE.fake-token-for-tests-only-0123456789",

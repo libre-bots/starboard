@@ -22,12 +22,16 @@ from librebots.kit import (
     Privacy,
     connect_hub,
 )
-from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
+from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub, EntryServiceStub
 
 from starboard.app import EMOJIS, EXTENSIONS, build_bot
 from starboard.config_cache import ConfigCache
+from starboard.ext.stars.steps import StarsToPosts
+from starboard.ext.stars.tasks import MessageTasks
 
 HUB_TIMEOUT = 60
+# Docker stops a container 10 seconds after asking it to.
+TASKS_FINISH_WITHIN = 8
 
 _LOGGER = logging.getLogger("starboard")
 
@@ -60,6 +64,16 @@ def main(argv: list[str]) -> int:
     configs = ConfigServiceStub(hub.channel)
     config_cache = ConfigCache(configs)
     emojis = ApplicationEmojis(bot.rest)
+    info = BotInfo(
+        name="LibreStarboard",
+        hub_name="starboard",
+        version=release,
+        accent_color=0xEF9F27,
+        source_url="https://github.com/libre-bots/starboard",
+    )
+    entries = EntryServiceStub(hub.channel)
+    stars = StarsToPosts(bot, config_cache, entries, languages, catalog, info.accent_color)
+    message_tasks = MessageTasks(stars.count_report_and_act)
     registry = client.di.registry_for(lightbulb.di.Contexts.DEFAULT)
     registry.register_value(Config, config)
     registry.register_value(Catalog, catalog)
@@ -71,16 +85,9 @@ def main(argv: list[str]) -> int:
     registry.register_value(ConfigServiceStub, configs)
     registry.register_value(ConfigCache, config_cache)
     registry.register_value(ApplicationEmojis, emojis)
-    registry.register_value(
-        BotInfo,
-        BotInfo(
-            name="LibreStarboard",
-            hub_name="starboard",
-            version=release,
-            accent_color=0xEF9F27,
-            source_url="https://github.com/libre-bots/starboard",
-        ),
-    )
+    registry.register_value(BotInfo, info)
+    registry.register_value(EntryServiceStub, entries)
+    registry.register_value(MessageTasks, message_tasks)
     loop.run_until_complete(client.load_extensions(*EXTENSIONS))
 
     async def load_emojis(_: hikari.StartingEvent) -> None:
@@ -90,7 +97,8 @@ def main(argv: list[str]) -> int:
         config_cache.start(bot.shards.keys(), bot.shard_count)
         languages.start(bot.shards.keys(), bot.shard_count)
 
-    async def close_hub(_: hikari.StoppingEvent) -> None:
+    async def finish_message_tasks_and_close_hub(_: hikari.StoppingEvent) -> None:
+        await message_tasks.close(TASKS_FINISH_WITHIN)
         await config_cache.close()
         await languages.close()
         await privacy.close()
@@ -100,7 +108,7 @@ def main(argv: list[str]) -> int:
     bot.subscribe(hikari.StartingEvent, load_emojis)
     bot.subscribe(hikari.StartedEvent, client.start)
     bot.subscribe(hikari.StartedEvent, follow_hub_changes)
-    bot.subscribe(hikari.StoppingEvent, close_hub)
+    bot.subscribe(hikari.StoppingEvent, finish_message_tasks_and_close_hub)
     bot.run(shard_ids=config.shard_ids, shard_count=config.shard_count)
     return 0
 

@@ -3,23 +3,34 @@
 The starboard bot of Libre Bots. It is built with hikari, lightbulb and risa on top of
 [kit](https://github.com/libre-bots/kit), and keeps its data in the [hub](https://github.com/libre-bots/hub).
 
-So far the bot offers `/info` and `/privacy`, and `/settings` for members who may manage a server:
+The bot puts a message on the server's board once enough people react to it with one of the board's emojis. Its post
+starts with a line of the emoji, the count and a link to the original, followed by a copy of the message: the author,
+the message it replies to, the text, link previews in short, its images, GIFs and videos, and the time. Mentions in it
+never ping anyone. Reactions on the post count as well, each person once per emoji; bots never count, and the author
+only when own reactions count. The post follows the count, and leaves the board when the count falls to the number set
+for that. Each message's reactions are read about a second after the first new one, so a burst of reactions costs one
+count; the bot then reports the counts to the hub, which decides whether to post, update, move or delete the post.
+
+Members who may manage a server change the starboard with `/settings`:
 
 - `/settings overview`: the settings panel, opened on its overview of every area
 - `/settings board`: the board channel, and whether the board is on
 - `/settings counting`: how many reactions bring a message to the board and take it off again, whether the
   author's own reactions count, and whether messages from bots can come to the board
 - `/settings emojis`: the emojis that count for (`plus`) and against (`minus`) a message, at most 10 together
-- `/settings language`: the language the bot writes in on the server
+- `/settings language`: the language the bot writes in on the server, also in its posts
 - `/settings reset`: switches the starboard off and deletes its settings
 
 `overview`, `board`, `counting` and `emojis` open the settings panel, visible only to the one who used the command:
 an overview, and a page per area with menus and buttons that change its values at once. With options, `board`,
 `counting` and `emojis` change what the options name first and open the panel on their page. Without options,
-`language` shows the current language. Posting starred messages comes next.
+`language` shows the current language. The bot also offers `/info` and `/privacy`.
 
-In the board channel the bot needs View Channel, Send Messages, Read Message History, Add Reactions and Attach Files;
-`/settings board` names the ones it misses.
+The bot connects with the intents for servers, server messages, reactions in servers and message content. Message
+content is privileged: switch on "Message Content Intent" for the bot in the Discord developer portal, or Discord
+refuses the bot's connection. In the board channel the bot needs View Channel, Send Messages, Read Message History,
+Add Reactions and Attach Files; `/settings board` names the ones it misses. Where people star messages it needs View
+Channel and Read Message History.
 
 ## Running it
 

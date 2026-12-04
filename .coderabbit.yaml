@@ -64,39 +64,22 @@ reviews:
     - path: "src/starboard/**"
       instructions: >-
         LibreStarboard, a Discord bot built with hikari, lightbulb and risa on top of librebots-kit, keeping its
-        settings and data in the hub through the librebots-hub client. "python -m starboard" runs the gateway, loads the
-        application's emojis once at start and never registers commands, uploads emojis or changes the bot's profile;
-        "python -m starboard.setup" is a one-off step that uses only the REST client, registers the slash commands,
-        uploads the bot's emojis from src/starboard/assets/emojis with kit's ApplicationEmojis whatever APPLY_PROFILE
-        says, sets the avatar and banner unless APPLY_PROFILE is off, and exits. Members who may manage a server change
-        the starboard through the guild-only /settings group (board, counting, emojis, language, reset); a value it
-        refuses changes nothing. A process acts only for the guilds of its own shards; flag code that assumes one
-        process sees every guild. User-facing text comes from the Fluent catalogs in src/starboard/locales, never from
-        hard-coded strings, and every key exists in every language. Replies are Components V2 containers built with risa
-        that look like kit's: an accent bar in the bot's colour (#EF9F27, #E24B4A for errors), a ### title, one or two
-        sentences, at most one row of buttons at the bottom. The settings panel in ext/settings/pages.py, which
-        /settings overview, board, counting and emojis answer with, is built richer on purpose: a # header with the
-        area's icon and a -# subtitle, the bot's avatar as a thumbnail on the overview, dividers around the settings,
-        each setting as a ### heading over its value, in a section with its button beside it, and one row to go back at
-        the bottom. Values are shown the way the maintainer chose: the counting numbers in py code blocks, the plus and
-        minus emojis large as a quoted # heading, the board channel as a link button beside its heading (as a ###
-        mention below it when the channel is not cached), and the server language only as the menu's default. An
-        on/off setting is a ### heading with one grey button beside it that is both the state and the switch: toggle_on
-        and On, or toggle_off and Off, the same style in both states, flipping the setting on click; the overview shows
-        the board's state in its text line with the same icons. Red replies of /settings put the error icon before the
-        ### title and end with a -# line that says what to do. The icons are the
-        bot's own application emojis, found by file stem through kit's ApplicationEmojis taken from dependency
-        injection: markup in text, the emoji itself on buttons. Flag storing them in risa's durable state, and any text
-        or button that reads badly when an emoji is missing (markup "", emoji None). Only Discord ids are stored or sent
-        to the hub; flag logging or storing message contents, user names or tokens.
+        settings and data in the hub. "python -m starboard" runs the gateway and never registers commands, uploads
+        emojis or changes the bot's profile; "python -m starboard.setup" is a one-off REST-only step that does those
+        and exits. A process acts only for the guilds of its own shards; flag code that assumes one process sees every
+        guild. Flag gateway handlers that call Discord or the hub for an event they could drop first, work on one
+        message that can overlap, and any message the bot sends that could ping. User-facing text comes from the
+        Fluent catalogs in src/starboard/locales, never from hard-coded strings, and every key exists in every
+        language. Messages are Components V2 built with risa; their look is the maintainer's choice, judged in
+        Discord, so do not flag layout or styling. Flag text or buttons that read badly when one of the bot's
+        application emojis is missing. Only Discord ids are stored, sent to the hub or logged; flag message contents,
+        user names or tokens in logs or storage.
     - path: "tests/**"
       instructions: >-
-        Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's
-        and kit's types; hikari objects that open no connection, such as a GatewayBot that is never started, may be
-        real. The hub is stood in for by the fakes in tests/hub_fakes.py, served in-process over gRPC on
-        localhost, so the real hub client and its error handling run; do not ask to replace them with mocks. Flag
-        sleeps used for synchronisation and tests that only assert that a call did not raise; a poll bounded by a
-        timeout is fine where the code under test offers nothing to await, such as the config cache.
+        Tests never reach Discord or a running hub. Discord is stood in for by create_autospec mocks of hikari's and
+        kit's types and by fakes in tests/; the hub by in-process gRPC fakes, so the real hub client runs; do not ask
+        to replace them with mocks. Waits are tested with stand-ins for asyncio.sleep, never with real time. Flag
+        sleeps used for synchronisation and tests that only assert that a call did not raise.
     - path: "Dockerfile"
       instructions: >-
         The final stage runs as the non-root user bot and holds only the virtual environment. Dependencies come from

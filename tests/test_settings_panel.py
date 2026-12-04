@@ -588,6 +588,21 @@ async def test_emojis_modal_writes_both_lists(bot: SettingsBot, hub: FakeHub, mi
     ]
 
 
+async def test_the_emojis_modal_is_a_new_one_when_the_emojis_changed(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, Settings(guild_id=GUILD, required=3), up("⭐"))
+    before = Modal(await bot.click(await bot.command("emojis"), "Plus"))
+    again = Modal(await bot.click(await bot.command("emojis"), "Plus"))
+    stored(configs, Settings(guild_id=GUILD, required=3), up("⭐"), up("👍"))
+    changed = Modal(await bot.click(await bot.command("emojis"), "Plus"))
+
+    assert before.custom_id == again.custom_id
+    assert changed.custom_id != before.custom_id
+    assert changed.custom_id.startswith("starboard-emojis:")
+    await bot.submit(changed, "⭐ 👍 😀", "")
+    assert configs.emojis[-1] == SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up("👍"), up("😀")])
+
+
 @pytest.mark.parametrize(
     ("typed", "texts"),
     [
