@@ -50,6 +50,9 @@ class Panel(risa.View):
     language: risa.Prop[str] = "en-US"
     avatar: risa.Prop[str | None] = None
     channel_name: risa.Prop[str] = ""
+    custom_emojis: risa.Prop[dict[int, hikari.CustomEmoji]] = msgspec.field(
+        default_factory=dict[int, hikari.CustomEmoji]
+    )
     catalog: risa.Prop[Catalog | None] = None
     icons: risa.Prop[ApplicationEmojis | None] = None
     accent: risa.Prop[int] = 0
@@ -76,6 +79,13 @@ class Panel(risa.View):
         self.avatar = None if me is None else str(me.display_avatar_url)
         self.config = await get_config(configs, reporter, bot, self.guild_id)
         self.language = await languages.locale(self.guild_id)
+        # The hub keeps only a custom emoji's id; the cache knows its name and whether it moves while it exists.
+        self.custom_emojis = {
+            board_emoji.emoji.custom_id: found
+            for board_emoji in self.config.emojis
+            if board_emoji.emoji.HasField("custom_id")
+            and (found := bot.cache.get_emoji(board_emoji.emoji.custom_id)) is not None
+        }
         if channel_id := self.config.settings.channel_id:
             guild_id = hikari.Snowflake(self.guild_id)
             self.missing = tuple(await missing_board_permissions(bot, guild_id, hikari.Snowflake(channel_id)))
@@ -107,7 +117,16 @@ class Panel(risa.View):
                     if page is not Page.OVERVIEW
                 }
                 return overview_page(
-                    config, self.missing, self.language, self.avatar, catalog, icons, locale, accent, opens
+                    config,
+                    self.custom_emojis,
+                    self.missing,
+                    self.language,
+                    self.avatar,
+                    catalog,
+                    icons,
+                    locale,
+                    accent,
+                    opens,
                 )
             case Page.BOARD:
                 channels = ui.ChannelSelect(
@@ -141,7 +160,7 @@ class Panel(risa.View):
                     label=catalog.text(locale, "starboard-panel.emojis"),
                     emoji=icons.emoji("edit"),
                 )
-                return emojis_page(config, catalog, icons, locale, accent, change, back)
+                return emojis_page(config, self.custom_emojis, catalog, icons, locale, accent, change, back)
             case Page.LANGUAGE:
                 named = sorted(
                     ((catalog.text(code, "kit-language-name"), str(code)) for code in catalog.locales),
@@ -273,7 +292,9 @@ class Panel(risa.View):
     @risa.handler(defer=risa.AutoDefer.OFF)
     async def open_emojis_modal(self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED) -> None:
         locale = self.locale
-        stored_plus, stored_minus = typed_emojis(self.config, EMOJI_KIND_UP), typed_emojis(self.config, EMOJI_KIND_DOWN)
+        stored_plus, stored_minus = (
+            typed_emojis(self.config, kind, self.custom_emojis) for kind in (EMOJI_KIND_UP, EMOJI_KIND_DOWN)
+        )
         plus = hikari.impl.ModalActionRowBuilder().add_text_input(
             PLUS,
             catalog.text(locale, "starboard-emojis-modal.plus"),

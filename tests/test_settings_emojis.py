@@ -14,7 +14,16 @@ from librebots.starboard.v1.starboard_pb2 import (
     SetEmojisRequest,
     Settings,
 )
-from settings_bot import EMOJIS_HEADER, EMOJIS_ICON, ERROR_ICON, GUILD, STARBOARD, FakeHub, SettingsBot
+from settings_bot import (
+    EMOJIS_HEADER,
+    EMOJIS_ICON,
+    ERROR_ICON,
+    GUILD,
+    STARBOARD,
+    FakeHub,
+    SettingsBot,
+    guild_emoji,
+)
 
 PARTY = hikari.Snowflake(400)
 ELSEWHERE = hikari.Snowflake(401)
@@ -156,7 +165,7 @@ async def test_emojis_accept_a_custom_emoji_of_this_server(bot: SettingsBot, hub
 
     bot.rest.fetch_emoji.assert_awaited_once_with(GUILD, PARTY)
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up(PARTY)])]
-    assert screen.texts[1] == "### Plus\n-# Count for a message\n> # ⭐ <:e:400>"
+    assert screen.texts[1] == "### Plus\n-# Count for a message\n> # ⭐ <:party:400>"
 
 
 async def test_emojis_refuse_a_custom_emoji_of_another_server(bot: SettingsBot, hub: FakeHub) -> None:
@@ -353,3 +362,46 @@ async def test_emojis_explain_a_refusal_of_the_hub(
     assert screen.accent == 0xE24B4A
     assert screen.texts == texts
     assert list(configs.configs[GUILD].emojis) == [up("⭐")]
+
+
+@pytest.mark.parametrize(
+    ("typed", "emojis"),
+    [("🇦", ["🇦"]), ("🇦\ufe0f", ["🇦"]), ("🇦🇧 ⭐", ["🇦", "🇧", "⭐"]), ("🇩🇪🇦", ["🇩🇪", "🇦"])],
+    ids=["letter", "letter-with-fe0f", "two-letters", "flag-then-letter"],
+)
+async def test_emojis_take_single_regional_letters(
+    bot: SettingsBot, hub: FakeHub, typed: str, emojis: list[str]
+) -> None:
+    configs, _, _ = hub
+
+    await bot.command("emojis", option("plus", typed))
+
+    assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up(emoji) for emoji in emojis])]
+
+
+async def test_emojis_refuse_a_regional_letter_run_with_text(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+
+    screen = await bot.command("emojis", option("plus", "a🇦"))
+
+    assert screen.texts[1] == "I can't count a🇦."
+    assert configs.emojis == []
+
+
+async def test_emojis_page_draws_animated_emojis_and_names_deleted_ones_by_id(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    bot.guild_emojis[hikari.Snowflake(403)] = guild_emoji(bot.app, hikari.Snowflake(403), "dance", animated=True)
+    stored(configs, up("⭐"), up(PARTY), up(402), up(403), BoardEmoji(emoji=Emoji(custom_id=404), kind=EMOJI_KIND_DOWN))
+
+    screen = await bot.command("emojis")
+
+    assert screen.texts == page("> # ⭐ <:party:400> <a:dance:403>\n> -# `402` (deleted)", "> -# `404` (deleted)", 5)
+
+
+async def test_emojis_page_names_deleted_emojis_in_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, up("⭐"), up(402), up(405))
+
+    screen = await bot.command("emojis", locale=hikari.Locale.DE)
+
+    assert screen.texts[1] == "### Plus\n-# Zählen für eine Nachricht\n> # ⭐\n> -# `402` (gelöscht) · `405` (gelöscht)"

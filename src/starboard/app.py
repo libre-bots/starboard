@@ -21,6 +21,7 @@ EXTENSIONS = (
 )
 INTENTS = (
     hikari.Intents.GUILDS
+    | hikari.Intents.GUILD_EMOJIS
     | hikari.Intents.GUILD_MESSAGES
     | hikari.Intents.GUILD_MESSAGE_REACTIONS
     | hikari.Intents.MESSAGE_CONTENT

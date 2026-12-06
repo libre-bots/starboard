@@ -26,19 +26,29 @@ async def test_the_commands_and_guild_reporting_are_loaded(config: Config) -> No
     assert bot.event_manager.get_listeners(hikari.GuildLeaveEvent)
 
 
-async def test_the_bot_follows_reactions_and_reads_messages(config: Config) -> None:
+async def test_the_bot_follows_reactions_messages_channels_and_emojis(config: Config) -> None:
     bot, client, _ = build_bot(config, sync_commands=False)
 
     await client.load_extensions(*EXTENSIONS)
 
     assert bot.intents == (
         hikari.Intents.GUILDS
+        | hikari.Intents.GUILD_EMOJIS
         | hikari.Intents.GUILD_MESSAGES
         | hikari.Intents.GUILD_MESSAGE_REACTIONS
         | hikari.Intents.MESSAGE_CONTENT
     )
-    assert bot.event_manager.get_listeners(hikari.GuildReactionAddEvent)
-    assert bot.event_manager.get_listeners(hikari.GuildReactionDeleteEvent)
+    for event in (
+        hikari.GuildReactionAddEvent,
+        hikari.GuildReactionDeleteEvent,
+        hikari.GuildReactionDeleteEmojiEvent,
+        hikari.GuildReactionDeleteAllEvent,
+        hikari.GuildMessageUpdateEvent,
+        hikari.GuildMessageDeleteEvent,
+        hikari.GuildBulkMessageDeleteEvent,
+        hikari.GuildChannelDeleteEvent,
+    ):
+        assert bot.event_manager.get_listeners(event), event
 
 
 async def test_the_settings_group_is_named_in_english_and_german(config: Config) -> None:

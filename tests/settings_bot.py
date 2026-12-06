@@ -29,6 +29,7 @@ GUILD = hikari.Snowflake(100)
 CHANNEL = hikari.Snowflake(200)
 ME = hikari.Snowflake(300)
 PANEL_MESSAGE = hikari.Snowflake(700)
+PARTY = hikari.Snowflake(400)
 AVATAR = "https://cdn.discordapp.com/avatars/300/starboard.png"
 STARBOARD = BotInfo(
     name="LibreStarboard",
@@ -138,6 +139,23 @@ class Modal:
             self.fields.append(field)
 
 
+def guild_emoji(
+    app: hikari.GatewayBot, emoji_id: hikari.Snowflake, name: str, *, animated: bool = False
+) -> hikari.KnownCustomEmoji:
+    return hikari.KnownCustomEmoji(
+        app=app,
+        id=emoji_id,
+        name=name,
+        is_animated=animated,
+        guild_id=GUILD,
+        role_ids=[],
+        user=None,
+        is_colons_required=True,
+        is_managed=False,
+        is_available=True,
+    )
+
+
 def role(role_id: hikari.Snowflake, permissions: hikari.Permissions) -> hikari.Role:
     found = create_autospec(hikari.Role, instance=True)
     found.id = role_id
@@ -194,6 +212,8 @@ class SettingsBot:
         self.guild.preferred_locale = hikari.Locale.DE
         self.guild.member_count = 12
         self.cache.get_guild.return_value = self.guild
+        self.guild_emojis = {PARTY: guild_emoji(app, PARTY, "party")}
+        self.cache.get_emoji.side_effect = self.guild_emojis.get
         self.rest.fetch_application_emojis.return_value = [
             hikari.KnownCustomEmoji(
                 app=app,

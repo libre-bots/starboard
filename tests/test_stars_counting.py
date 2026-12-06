@@ -112,6 +112,19 @@ async def test_counts_per_emoji_and_minus_emojis_against(original: Discord) -> N
     assert found.count == 1
 
 
+async def test_a_regional_letter_counts_as_a_board_emoji(original: Discord) -> None:
+    original.react(ORIGINAL, "🇦", BOB, CAROL)
+    original.react(ORIGINAL, "🇧", DAVE)
+    config = board_config()
+    del config.emojis[:]
+    config.emojis.extend(plus("🇦"))
+    message_read = await original.rest.fetch_message(CHANNEL, ORIGINAL)
+
+    assert is_board_emoji(Emoji(unicode="🇦"), "🇦")
+    assert not is_board_emoji(Emoji(unicode="🇦"), "🇧")
+    assert await count_stars(original.rest, config, message_read, None) == Counts(upvotes=2, downvotes=0)
+
+
 def test_a_custom_emoji_matches_only_by_its_id() -> None:
     party = hikari.CustomEmoji(id=hikari.Snowflake(900), name="party", is_animated=False)
     other = hikari.CustomEmoji(id=hikari.Snowflake(901), name="party", is_animated=False)

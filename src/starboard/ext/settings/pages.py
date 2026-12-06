@@ -22,6 +22,7 @@ __all__ = [
     "overview_page",
     "permissions_refusal",
     "refusal",
+    "shown_emojis",
     "typed_emojis",
     "with_icon",
 ]
@@ -100,6 +101,7 @@ def explain_refused_setting(
 
 def overview_page(
     config: Config,
+    known: Mapping[int, hikari.CustomEmoji],
     missing: Sequence[hikari.Permissions],
     language: str,
     avatar: str | None,
@@ -113,7 +115,8 @@ def overview_page(
     channel = f"<#{settings.channel_id}>" if settings.channel_id else catalog.text(locale, "starboard-board.no-channel")
     remove_at = settings.remove_at if settings.HasField("remove_at") else settings.required - 1
     none = catalog.text(locale, "starboard-emojis.none")
-    plus, minus = typed_emojis(config, EMOJI_KIND_UP) or none, typed_emojis(config, EMOJI_KIND_DOWN) or none
+    shown = [shown_emojis(config, kind, known, catalog, locale) for kind in (EMOJI_KIND_UP, EMOJI_KIND_DOWN)]
+    plus, minus = (" ".join([*drawn, *deleted]) or none for drawn, deleted in shown)
     flag, name = catalog.text(language, "starboard-language.flag"), catalog.text(language, "kit-language-name")
     state = with_icon(icons.markup("toggle_off"), catalog.text(locale, "starboard-state.off"))
     if settings.enabled:
@@ -222,6 +225,7 @@ def counting_page(
 
 def emojis_page(
     config: Config,
+    known: Mapping[int, hikari.CustomEmoji],
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
@@ -229,10 +233,16 @@ def emojis_page(
     change: ui.Button,
     back: ui.Button,
 ) -> ui.Container:
-    none = f"*{catalog.text(locale, 'starboard-emojis.none')}*"
-    plus, minus = typed_emojis(config, EMOJI_KIND_UP), typed_emojis(config, EMOJI_KIND_DOWN)
-    # A heading of nothing but emojis draws them large.
-    plus, minus = f"> # {plus}" if plus else f"> {none}", f"> # {minus}" if minus else f"> {none}"
+    none = f"> *{catalog.text(locale, 'starboard-emojis.none')}*"
+    shown: list[str] = []
+    for kind in (EMOJI_KIND_UP, EMOJI_KIND_DOWN):
+        drawn, deleted = shown_emojis(config, kind, known, catalog, locale)
+        # A heading of nothing but emojis draws them large.
+        lines = [f"> # {' '.join(drawn)}"] if drawn else []
+        if deleted:
+            lines.append(f"> -# {' · '.join(deleted)}")
+        shown.append("\n".join(lines) or none)
+    plus, minus = shown
     plus_hint = catalog.text(locale, "starboard-emojis.plus-hint")
     minus_hint = catalog.text(locale, "starboard-emojis.minus-hint")
     return ui.Container(
@@ -270,14 +280,41 @@ def language_page(
     )
 
 
-def typed_emojis(config: Config, kind: EmojiKind.ValueType) -> str:
-    """The board's emojis of one kind as `/settings emojis` takes them, such as `⭐ <:e:400>`."""
-    return " ".join(emoji_markup(board_emoji.emoji) for board_emoji in config.emojis if board_emoji.kind == kind)
+def typed_emojis(config: Config, kind: EmojiKind.ValueType, known: Mapping[int, hikari.CustomEmoji]) -> str:
+    """The board's emojis of one kind as `/settings emojis` takes them, such as `⭐ <a:party:400>`."""
+    return " ".join(emoji_markup(board_emoji.emoji, known) for board_emoji in config.emojis if board_emoji.kind == kind)
 
 
-def emoji_markup(emoji: Emoji) -> str:
-    # Discord draws a custom emoji by its id alone, and the name is not stored.
-    return f"<:e:{emoji.custom_id}>" if emoji.HasField("custom_id") else emoji.unicode
+def shown_emojis(
+    config: Config,
+    kind: EmojiKind.ValueType,
+    known: Mapping[int, hikari.CustomEmoji],
+    catalog: Catalog,
+    locale: hikari.Locale | str,
+) -> tuple[list[str], list[str]]:
+    """The board's emojis of one kind that Discord can draw, and the custom ones the server deleted as their ids.
+
+    `known` holds the server's custom emojis by id.
+    """
+    drawn: list[str] = []
+    deleted: list[str] = []
+    for board_emoji in config.emojis:
+        if board_emoji.kind != kind:
+            continue
+        emoji = board_emoji.emoji
+        if emoji.HasField("custom_id") and emoji.custom_id not in known:
+            deleted.append(catalog.text(locale, "starboard-emojis.deleted", id=f"`{emoji.custom_id}`"))
+        else:
+            drawn.append(emoji_markup(emoji, known))
+    return drawn, deleted
+
+
+def emoji_markup(emoji: Emoji, known: Mapping[int, hikari.CustomEmoji]) -> str:
+    """How Discord draws `emoji`; a custom one by its id alone when `known` does not hold its name."""
+    if not emoji.HasField("custom_id"):
+        return emoji.unicode
+    found = known.get(emoji.custom_id)
+    return f"<:e:{emoji.custom_id}>" if found is None else found.mention
 
 
 def with_icon(icon: str, text: str) -> str:
