@@ -8,12 +8,15 @@ from collections.abc import Awaitable, Callable
 import hikari
 from librebots.kit import Catalog, GuildLanguages, HubError, HubUnavailableError, call_hub
 from librebots.starboard.v1.starboard_pb2 import (
+    ON_POST_DELETED_NOTHING,
     Action,
     Config,
     ConfirmPostRequest,
     ConfirmPostResponse,
     GetEntryRequest,
+    MarkPostRemovedRequest,
     Post,
+    RemoveEntryRequest,
     ReportStarsRequest,
     ReportStarsResponse,
 )
@@ -24,7 +27,7 @@ from starboard.config_cache import ConfigCache
 from starboard.ext.stars.counting import Counts, could_reach_required, count_stars, stars_can_count
 from starboard.ext.stars.deleting import delete_post_message
 from starboard.ext.stars.posts import plus_emoji, post_layout, settings_not_built_yet
-from starboard.ext.stars.tasks import StarsChanged
+from starboard.ext.stars.tasks import Edited, MessageEvent, PostDeleted, StarsChanged
 
 __all__ = ["CONFIRM_PAUSE", "CONFIRM_TRIES", "StarsToPosts"]
 
@@ -33,10 +36,11 @@ CONFIRM_PAUSE = 5
 
 _LOGGER = logging.getLogger(__name__)
 _HUB_TIMEOUT = 10
+_UNKNOWN_CHANNEL = 10003
 
 
 class StarsToPosts:
-    """The step a message task runs for "stars changed": count, report to the hub, and do what it answers.
+    """The steps a message task runs: count, report to the hub and do what it answers, or tell it of a deletion.
 
     `accent` is the colour of every post. `ConfirmPost` is tried `CONFIRM_TRIES` times, `CONFIRM_PAUSE` seconds apart,
     while the hub is unavailable; `sleep` waits those seconds, `asyncio.sleep` unless a test stands in for it.
@@ -63,13 +67,42 @@ class StarsToPosts:
         self._board_locks: collections.defaultdict[int, asyncio.Lock] = collections.defaultdict(asyncio.Lock)
         self._logged_settings: set[tuple[int, str]] = set()
 
-    async def count_report_and_act(self, event: StarsChanged) -> StarsChanged | None:
+    async def run_step(self, event: MessageEvent) -> MessageEvent | None:
+        """Run the step for `event`; returns the event to hand over next, if any.
+
+        "Stars changed" and "edited" go to `count_report_and_act`, "original deleted" to `remove_entry` and "post
+        deleted" to `mark_post_removed`. Logs what Discord or the hub refused and stops.
+        """
+        if isinstance(event, StarsChanged | Edited):
+            return await self.count_report_and_act(event)
+        guild_id = event.guild_id
+        try:
+            if isinstance(event, PostDeleted):
+                return await self.mark_post_removed(event)
+            config = self._configs.get(guild_id)
+            if config is not None:
+                await self.remove_entry(guild_id, event.message_id, config.settings.sync_deletes)
+        except HubError as exc:
+            _LOGGER.warning(
+                "Stopped handling a deletion for message %s of guild %s: %s", event.message_id, guild_id, exc
+            )
+        except hikari.HTTPError as exc:
+            _LOGGER.warning(
+                "Stopped handling a deletion for message %s of guild %s: Discord answered %s",
+                event.message_id,
+                guild_id,
+                exc,
+            )
+        return None
+
+    async def count_report_and_act(self, event: StarsChanged | Edited) -> StarsChanged | None:
         """Count the stars of the message, report them with `ReportStars` and do what the hub answers.
 
         Runs again when `ConfirmPost` returns other counts than the new post shows. Stops without a report when the
-        guild has no enabled board, when the message cannot be read, and when a message without an entry cannot
-        reach the required count. Logs what Discord or the hub refused and stops. Returns the event of the original
-        when the message turns out to be a post in a former board channel, whose stars count for its original.
+        guild has no enabled board, when a message without an entry cannot reach the required count, and for an edit
+        when the guild does not sync edits or the message has no post. An original that cannot be read is handled as
+        deleted. Logs what Discord or the hub refused and stops. Returns the event of the original when the message
+        turns out to be a post in a former board channel, whose stars count for its original.
         """
         guild_id, rest = event.guild_id, self._bot.rest
         try:
@@ -77,18 +110,24 @@ class StarsToPosts:
                 config = self._configs.get(guild_id)
                 if config is None or not config.settings.enabled or not config.settings.channel_id:
                     return None
-                original = await self._fetch_message_or_none(event.channel_id, event.message_id)
-                if original is None:
+                if isinstance(event, Edited) and not config.settings.sync_edits:
                     return None
                 found = await call_hub(
                     "GetEntry",
                     self._entries.GetEntry(
-                        GetEntryRequest(guild_id=guild_id, message_id=original.id), timeout=_HUB_TIMEOUT
+                        GetEntryRequest(guild_id=guild_id, message_id=event.message_id), timeout=_HUB_TIMEOUT
                     ),
                 )
                 entry = found.entry if found.HasField("entry") else None
-                if entry is not None and entry.message_id != original.id:
+                if entry is not None and entry.message_id != event.message_id:
                     return StarsChanged(guild_id=guild_id, channel_id=entry.channel_id, message_id=entry.message_id)
+                if isinstance(event, Edited) and (entry is None or not entry.HasField("post")):
+                    return None
+                original = await self._fetch_message_or_none(event.channel_id, event.message_id)
+                if original is None:
+                    if entry is not None:
+                        await self.remove_entry(guild_id, event.message_id, config.settings.sync_deletes)
+                    return None
                 if not await stars_can_count(self._bot, config.settings, original):
                     if entry is None:
                         return None
@@ -119,12 +158,51 @@ class StarsToPosts:
                 _LOGGER.info(
                     "Counting message %s of guild %s again, because its post shows old counts", original.id, guild_id
                 )
+                event = StarsChanged(guild_id=guild_id, channel_id=original.channel_id, message_id=original.id)
         except HubError as exc:
             _LOGGER.warning("Stopped counting message %s of guild %s: %s", event.message_id, guild_id, exc)
         except hikari.HTTPError as exc:
             _LOGGER.warning(
                 "Stopped counting message %s of guild %s: Discord answered %s", event.message_id, guild_id, exc
             )
+        return None
+
+    async def remove_entry(self, guild_id: int, message_id: int, sync_deletes: bool) -> None:
+        """Tell the hub with `RemoveEntry` that the original is gone, and delete the post it returns.
+
+        With `sync_deletes` the hub removes the entry and returns its post; without, the post stays.
+        """
+        request = RemoveEntryRequest(guild_id=guild_id, message_id=message_id, delete_post=sync_deletes)
+        answer = await call_hub("RemoveEntry", self._entries.RemoveEntry(request, timeout=_HUB_TIMEOUT))
+        if answer.HasField("post"):
+            _LOGGER.info("Deleting the post of deleted message %s of guild %s", message_id, guild_id)
+            await self.delete_post(guild_id, answer.post)
+
+    async def mark_post_removed(self, event: PostDeleted) -> StarsChanged | None:
+        """Tell the hub with `MarkPostRemoved` that the post is gone, and post again when it answers with a claim.
+
+        The guild's "on post deleted" applies, but "nothing" for a post that went with its channel. Returns the event
+        of the original when the counts the hub confirms differ from those of the new post.
+        """
+        guild_id = event.guild_id
+        config = self._configs.get(guild_id)
+        on_post_deleted = ON_POST_DELETED_NOTHING
+        if config is not None and not event.with_channel:
+            on_post_deleted = config.settings.on_post_deleted or ON_POST_DELETED_NOTHING
+        request = MarkPostRemovedRequest(guild_id=guild_id, message_id=event.post_id, on_post_deleted=on_post_deleted)
+        answer = await call_hub("MarkPostRemoved", self._entries.MarkPostRemoved(request, timeout=_HUB_TIMEOUT))
+        _LOGGER.info("Post %s of message %s in guild %s was deleted", event.post_id, event.message_id, guild_id)
+        if answer.HasField("leftover"):
+            await self.delete_post(guild_id, answer.leftover)
+        if answer.action != Action.ACTION_CREATE or config is None:
+            return None
+        original = await self._fetch_message_or_none(event.channel_id, event.message_id)
+        if original is None:
+            await self.remove_entry(guild_id, event.message_id, config.settings.sync_deletes)
+            return None
+        counts = await count_stars(self._bot.rest, config, original, None)
+        if await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts):
+            return StarsChanged(guild_id=guild_id, channel_id=original.channel_id, message_id=original.id)
         return None
 
     async def act_on_answer(
@@ -142,7 +220,7 @@ class StarsToPosts:
                     _LOGGER.warning("Moving the post of message %s of guild %s on: %s", original.id, guild_id, exc)
                 return await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts)
             case Action.ACTION_UPDATE:
-                await self.update_post(guild_id, answer.entry.post, config, original, counts)
+                return await self.update_post(guild_id, answer.entry.post, config, original, counts)
             case Action.ACTION_DELETE:
                 await self.delete_post(guild_id, answer.old_post)
             case _:
@@ -201,11 +279,15 @@ class StarsToPosts:
 
     async def update_post(
         self, guild_id: int, post: Post, config: Config, original: hikari.Message, counts: Counts
-    ) -> None:
-        """Edit the post to show the message and its counts as they are now; a post that is gone is left alone."""
+    ) -> bool:
+        """Edit the post to show the message and its counts as they are now.
+
+        A post that is gone counts as deleted, as `mark_post_removed` handles it; true when that posted again with
+        other counts than the hub confirmed.
+        """
         layout = await self.build_post(guild_id, config, original, counts, plus_emoji(config, original))
         if not self._board_is_unchanged(guild_id, config.settings.channel_id):
-            return
+            return False
         try:
             await self._bot.rest.edit_message(
                 post.channel_id,
@@ -215,13 +297,22 @@ class StarsToPosts:
                 role_mentions=False,
                 mentions_everyone=False,
             )
-        except hikari.NotFoundError:
+        except hikari.NotFoundError as exc:
             _LOGGER.info(
-                "Post %s in channel %s of guild %s is gone, so it was not updated",
+                "Post %s in channel %s of guild %s is gone, so it counts as deleted",
                 post.message_id,
                 post.channel_id,
                 guild_id,
             )
+            deleted = PostDeleted(
+                guild_id=guild_id,
+                channel_id=original.channel_id,
+                message_id=original.id,
+                post_id=post.message_id,
+                with_channel=exc.code == _UNKNOWN_CHANNEL,
+            )
+            return await self.mark_post_removed(deleted) is not None
+        return False
 
     async def delete_post(self, guild_id: int, post: Post) -> None:
         """Delete every message of the post and confirm each with `ConfirmPostDeleted`."""

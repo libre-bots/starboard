@@ -133,7 +133,11 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
     left. `ConfirmPost` shows up in `confirmations`; it fails with `UNAVAILABLE` while `unavailable` is above 0,
     counting it down, and otherwise answers `confirmed`, by default a kept post with the counts last reported for
     that message. `ConfirmPostDeleted` shows up in `deleted`, or fails with `UNAVAILABLE` while `deletions_fail`.
-    `GetFigures` answers `figures`. With `broken` set, `GetEntry`, `ReportStars` and `GetFigures` fail with `INTERNAL`.
+    `RemoveEntry` shows up in `removals` and answers with the post of the message's entry in `entries` when it
+    deletes the post, removing the entry. `MarkPostRemoved` shows up in `marks` and answers with the next of
+    `mark_answers`, `ACTION_NONE` when none is left. `TakePostsToDelete` shows up in `takes` and answers with the next
+    of `listed`, nothing when none is left. `GetFigures` answers `figures`. With `broken` set, every call but
+    `ConfirmPost` and `ConfirmPostDeleted` fails with `INTERNAL`.
     """
 
     def __init__(self) -> None:
@@ -146,6 +150,11 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
         self.unavailable = 0
         self.deleted: list[starboard_pb2.ConfirmPostDeletedRequest] = []
         self.deletions_fail = False
+        self.removals: list[starboard_pb2.RemoveEntryRequest] = []
+        self.marks: list[starboard_pb2.MarkPostRemovedRequest] = []
+        self.mark_answers: list[starboard_pb2.MarkPostRemovedResponse] = []
+        self.takes: list[starboard_pb2.TakePostsToDeleteRequest] = []
+        self.listed: list[list[starboard_pb2.PostToDelete]] = []
         self.figures = starboard_pb2.GetFiguresResponse()
         self.broken = False
 
@@ -207,7 +216,21 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
             starboard_pb2.RemoveEntryRequest, Awaitable[starboard_pb2.RemoveEntryResponse]
         ],
     ) -> starboard_pb2.RemoveEntryResponse:
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not remove entries yet")
+        self.removals.append(request)
+        if self.broken:
+            await context.abort(grpc.StatusCode.INTERNAL, "the hub broke")
+        entry = next(
+            (
+                entry
+                for entry in self.entries
+                if (entry.guild_id, entry.message_id) == (request.guild_id, request.message_id)
+            ),
+            None,
+        )
+        if entry is None or not request.delete_post:
+            return starboard_pb2.RemoveEntryResponse()
+        self.entries.remove(entry)
+        return starboard_pb2.RemoveEntryResponse(post=entry.post if entry.HasField("post") else None)
 
     async def MarkPostRemoved(
         self,
@@ -216,7 +239,12 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
             starboard_pb2.MarkPostRemovedRequest, Awaitable[starboard_pb2.MarkPostRemovedResponse]
         ],
     ) -> starboard_pb2.MarkPostRemovedResponse:
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not mark removed posts yet")
+        self.marks.append(request)
+        if self.broken:
+            await context.abort(grpc.StatusCode.INTERNAL, "the hub broke")
+        if not self.mark_answers:
+            return starboard_pb2.MarkPostRemovedResponse(action=starboard_pb2.ACTION_NONE)
+        return self.mark_answers.pop(0)
 
     async def TakePostsToDelete(
         self,
@@ -225,7 +253,10 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
             starboard_pb2.TakePostsToDeleteRequest, Awaitable[starboard_pb2.TakePostsToDeleteResponse]
         ],
     ) -> starboard_pb2.TakePostsToDeleteResponse:
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not take posts to delete yet")
+        self.takes.append(request)
+        if self.broken:
+            await context.abort(grpc.StatusCode.INTERNAL, "the hub broke")
+        return starboard_pb2.TakePostsToDeleteResponse(posts=self.listed.pop(0) if self.listed else [])
 
     async def ConfirmPostDeleted(
         self,
