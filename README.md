@@ -26,6 +26,10 @@ an overview, and a page per area with menus and buttons that change its values a
 `counting` and `emojis` change what the options name first and open the panel on their page. Without options,
 `language` shows the current language. The bot also offers `/info` and `/privacy`.
 
+The bot's status changes every minute. After kit's server count and version it shows how many messages are on
+starboards, how many stars they have together and how many servers have a starboard switched on, each from the hub and
+left out while it is 0, between lines such as "Watching the stars align 🌟" and "Competing in the hall of fame 💫".
+
 The bot connects with the intents for servers, server messages, reactions in servers and message content. Message
 content is privileged: switch on "Message Content Intent" for the bot in the Discord developer portal, or Discord
 refuses the bot's connection. In the board channel the bot needs View Channel, Send Messages, Read Message History,

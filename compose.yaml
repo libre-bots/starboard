@@ -14,7 +14,7 @@ services:
       retries: 30
 
   hub:
-    image: ghcr.io/libre-bots/hub:0.3.0
+    image: ghcr.io/libre-bots/hub:0.4.0
     environment:
       DATABASE_URL: postgres://hub:hub@postgres:5432/hub?sslmode=disable
       HUB_BOT_TOKENS: starboard=1ebdd9d8aabe0e5a811d4e1ee6c0e4ca448eba5eb7581341590b2043d7d4bb47

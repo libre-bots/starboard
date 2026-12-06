@@ -8,12 +8,13 @@ from unittest.mock import create_autospec
 
 import grpc.aio
 import hikari
+import lightbulb
 import pytest
 from conftest import ENVIRONMENT
-from librebots.kit import ApplicationEmojis, Hub, HubUnavailableError, connect_hub
+from librebots.kit import ApplicationEmojis, Catalog, Config, Hub, HubUnavailableError, Presence, connect_hub
 
 from starboard import __main__ as bot_main
-from starboard.app import EMOJIS
+from starboard.app import EMOJIS, build_bot
 from starboard.ext.stars.tasks import MessageTasks
 
 
@@ -121,3 +122,43 @@ def test_stopping_lets_the_message_tasks_finish_before_the_hub_closes(monkeypatc
 
     assert bot_main.main([]) == 0
     assert order == [f"tasks given {bot_main.TASKS_FINISH_WITHIN} seconds", "hub closed"]
+
+
+def test_the_start_registers_the_status_lines(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in ENVIRONMENT.items():
+        monkeypatch.setenv(name, value)
+    hub = create_autospec(Hub, instance=True)
+    hub.channel = create_autospec(grpc.aio.Channel, instance=True)
+    monkeypatch.setattr(bot_main, "connect_hub", create_autospec(connect_hub, return_value=hub))
+    clients: list[lightbulb.Client] = []
+    keys: list[str] = []
+
+    def build_and_keep_the_client(
+        config: Config, *, sync_commands: bool
+    ) -> tuple[hikari.GatewayBot, lightbulb.Client, Catalog]:
+        built = build_bot(config, sync_commands=sync_commands)
+        clients.append(built[1])
+        return built
+
+    async def read_the_presence() -> None:
+        async with clients[0].di.enter_context(lightbulb.di.Contexts.DEFAULT) as container:
+            presence = await container.get(Presence)
+        keys.extend(line.key for line in presence.lines)
+
+    def run(_: hikari.GatewayBot, **__: object) -> None:
+        loop = asyncio.get_event_loop()
+        loop.run_until_complete(read_the_presence())
+        loop.close()
+
+    monkeypatch.setattr(bot_main, "build_bot", build_and_keep_the_client)
+    monkeypatch.setattr(hikari.GatewayBot, "run", run)
+
+    assert bot_main.main([]) == 0
+    assert keys == [
+        "bot-presence-posts",
+        "bot-presence-stars-align",
+        "bot-presence-stars",
+        "bot-presence-hall-of-fame",
+        "bot-presence-boards",
+        "bot-presence-shooting-stars",
+    ]

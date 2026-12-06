@@ -133,7 +133,7 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
     left. `ConfirmPost` shows up in `confirmations`; it fails with `UNAVAILABLE` while `unavailable` is above 0,
     counting it down, and otherwise answers `confirmed`, by default a kept post with the counts last reported for
     that message. `ConfirmPostDeleted` shows up in `deleted`, or fails with `UNAVAILABLE` while `deletions_fail`.
-    With `broken` set, `GetEntry` and `ReportStars` fail with `INTERNAL`.
+    `GetFigures` answers `figures`. With `broken` set, `GetEntry`, `ReportStars` and `GetFigures` fail with `INTERNAL`.
     """
 
     def __init__(self) -> None:
@@ -146,6 +146,7 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
         self.unavailable = 0
         self.deleted: list[starboard_pb2.ConfirmPostDeletedRequest] = []
         self.deletions_fail = False
+        self.figures = starboard_pb2.GetFiguresResponse()
         self.broken = False
 
     async def GetEntry(
@@ -237,6 +238,15 @@ class FakeEntryService(starboard_pb2_grpc.EntryServiceServicer):
             await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
         self.deleted.append(request)
         return starboard_pb2.ConfirmPostDeletedResponse()
+
+    async def GetFigures(
+        self,
+        request: starboard_pb2.GetFiguresRequest,
+        context: grpc.aio.ServicerContext[starboard_pb2.GetFiguresRequest, Awaitable[starboard_pb2.GetFiguresResponse]],
+    ) -> starboard_pb2.GetFiguresResponse:
+        if self.broken:
+            await context.abort(grpc.StatusCode.INTERNAL, "the hub broke")
+        return self.figures
 
 
 class FakeGuildService(guilds_pb2_grpc.GuildServiceServicer):

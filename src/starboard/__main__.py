@@ -19,6 +19,7 @@ from librebots.kit import (
     GuildReporter,
     Hub,
     HubError,
+    Presence,
     Privacy,
     connect_hub,
 )
@@ -28,6 +29,7 @@ from starboard.app import EMOJIS, EXTENSIONS, build_bot
 from starboard.config_cache import ConfigCache
 from starboard.ext.stars.steps import StarsToPosts
 from starboard.ext.stars.tasks import MessageTasks
+from starboard.presence import build_presence
 
 HUB_TIMEOUT = 60
 # Docker stops a container 10 seconds after asking it to.
@@ -88,6 +90,7 @@ def main(argv: list[str]) -> int:
     registry.register_value(BotInfo, info)
     registry.register_value(EntryServiceStub, entries)
     registry.register_value(MessageTasks, message_tasks)
+    registry.register_value(Presence, build_presence(entries))
     loop.run_until_complete(client.load_extensions(*EXTENSIONS))
 
     async def load_emojis(_: hikari.StartingEvent) -> None:

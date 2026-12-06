@@ -1,5 +1,21 @@
 bot-description = Puts the messages your members like most on a board of their own.
 
+bot-presence-posts = { $posts ->
+    [one] { $posts } starred message ⭐
+   *[other] { $posts } starred messages ⭐
+}
+bot-presence-stars-align = the stars align 🌟
+bot-presence-stars = with { $stars ->
+    [one] { $stars } star ✨
+   *[other] { $stars } stars ✨
+}
+bot-presence-hall-of-fame = the hall of fame 💫
+bot-presence-boards = over { $boards ->
+    [one] { $boards } starboard ⭐
+   *[other] { $boards } starboards ⭐
+}
+bot-presence-shooting-stars = for shooting stars 🌟
+
 privacy-category-starboard-settings = { $count ->
     [one] the server's starboard settings
    *[other] { $count } sets of starboard settings

@@ -1,5 +1,21 @@
 bot-description = Stellt die Nachrichten, die deinen Mitgliedern am besten gefallen, auf ein eigenes Board.
 
+bot-presence-posts = { $posts ->
+    [one] { $posts } Nachricht mit Sternen ⭐
+   *[other] { $posts } Nachrichten mit Sternen ⭐
+}
+bot-presence-stars-align = die Sterne stehen günstig 🌟
+bot-presence-stars = mit { $stars ->
+    [one] { $stars } Stern ✨
+   *[other] { $stars } Sternen ✨
+}
+bot-presence-hall-of-fame = um die Ruhmeshalle 💫
+bot-presence-boards = über { $boards ->
+    [one] { $boards } Starboard ⭐
+   *[other] { $boards } Starboards ⭐
+}
+bot-presence-shooting-stars = nach Sternschnuppen 🌟
+
 privacy-category-starboard-settings = { $count ->
     [one] die Starboard-Einstellungen des Servers
    *[other] { $count } Sätze Starboard-Einstellungen
