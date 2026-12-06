@@ -14,6 +14,7 @@ EXTENSIONS = (
     "librebots.kit.ext.guilds",
     "librebots.kit.ext.info",
     "librebots.kit.ext.mentions",
+    "librebots.kit.ext.presence",
     "librebots.kit.ext.privacy",
     "starboard.ext.settings",
     "starboard.ext.stars",
