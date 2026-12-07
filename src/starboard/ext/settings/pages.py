@@ -306,7 +306,6 @@ def emojis_page(
 
 
 def behaviour_page(
-    config: Config,
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
@@ -317,37 +316,15 @@ def behaviour_page(
     reactions: ui.TextSelect,
     back: ui.Button,
 ) -> ui.Container:
-    settings = config.settings
-    on_post_deleted, react_on_post = followed_behaviour(settings)
-    edits_hint = "on-hint" if settings.sync_edits else "off-hint"
-    deletions_hint = "on-hint" if settings.sync_deletes else "off-hint"
     return ui.Container(
         _area_header(Page.BEHAVIOUR, catalog, icons, locale),
         ui.Separator(),
-        ui.Section(
-            _labelled_value(
-                catalog.text(locale, "starboard-sync-edits"),
-                f"-# {catalog.text(locale, f'starboard-sync-edits.{edits_hint}')}",
-            ),
-            accessory=edits,
-        ),
-        ui.Section(
-            _labelled_value(
-                catalog.text(locale, "starboard-sync-deletes"),
-                f"-# {catalog.text(locale, f'starboard-sync-deletes.{deletions_hint}')}",
-            ),
-            accessory=deletions,
-        ),
+        ui.Section(_explained_setting("starboard-sync-edits", catalog, locale), accessory=edits),
+        ui.Section(_explained_setting("starboard-sync-deletes", catalog, locale), accessory=deletions),
         ui.Separator(divider=False),
-        _labelled_value(
-            catalog.text(locale, "starboard-on-post-deleted"),
-            f"-# {catalog.text(locale, f'{ON_POST_DELETED[on_post_deleted]}-hint')}",
-        ),
+        _explained_setting("starboard-on-post-deleted", catalog, locale),
         ui.Row(deleted_post),
-        _labelled_value(
-            catalog.text(locale, "starboard-react-on-post"),
-            f"-# {catalog.text(locale, f'{REACT_ON_POST[react_on_post]}-hint')}",
-        ),
+        _explained_setting("starboard-react-on-post", catalog, locale),
         ui.Row(reactions),
         ui.Separator(),
         ui.Row(back),
@@ -371,21 +348,6 @@ def post_page(
     back: ui.Button,
 ) -> ui.Container:
     settings = config.settings
-    name_style, jump_link = followed_look(settings)
-    switches = [
-        ui.Section(
-            _labelled_value(
-                catalog.text(locale, key),
-                f"-# {catalog.text(locale, f'{key}.on-hint' if on else f'{key}.off-hint')}",
-            ),
-            accessory=switch,
-        )
-        for key, on, switch in (
-            ("starboard-mention-author", settings.mention_author, mention),
-            ("starboard-show-avatar", settings.show_avatar, avatar),
-            ("starboard-show-reply", settings.show_reply, reply),
-        )
-    ]
     # Discord's highlighting colours numbers, which plain code blocks leave grey.
     numbers = [
         _labelled_value(
@@ -394,29 +356,18 @@ def post_page(
         )
         for name, (_, _, key) in POST_LIMITS.items()
     ]
-    links_as_text_hint = "on-hint" if settings.links_as_text else "off-hint"
     return ui.Container(
         _area_header(Page.POST, catalog, icons, locale),
         ui.Separator(),
-        _labelled_value(
-            catalog.text(locale, "starboard-name-style"),
-            f"-# {catalog.text(locale, f'{NAME_STYLES[name_style]}-hint')}",
-        ),
+        _explained_setting("starboard-name-style", catalog, locale),
         ui.Row(name_styles),
-        *switches,
+        ui.Section(_explained_setting("starboard-mention-author", catalog, locale), accessory=mention),
+        ui.Section(_explained_setting("starboard-show-avatar", catalog, locale), accessory=avatar),
+        ui.Section(_explained_setting("starboard-show-reply", catalog, locale), accessory=reply),
         ui.Separator(divider=False),
-        _labelled_value(
-            catalog.text(locale, "starboard-jump-link"),
-            f"-# {catalog.text(locale, f'{JUMP_LINKS[jump_link]}-hint')}",
-        ),
+        _explained_setting("starboard-jump-link", catalog, locale),
         ui.Row(jump_links),
-        ui.Section(
-            _labelled_value(
-                catalog.text(locale, "starboard-links-as-text"),
-                f"-# {catalog.text(locale, f'starboard-links-as-text.{links_as_text_hint}')}",
-            ),
-            accessory=links_as_text,
-        ),
+        ui.Section(_explained_setting("starboard-links-as-text", catalog, locale), accessory=links_as_text),
         ui.Separator(divider=False),
         ui.Section(*numbers, accessory=limits),
         ui.Separator(),
@@ -507,6 +458,10 @@ def _area_header(page: Page, catalog: Catalog, icons: ApplicationEmojis, locale:
 
 def _labelled_value(label: str, value: str) -> ui.TextDisplay:
     return ui.TextDisplay(f"### {label}\n{value}")
+
+
+def _explained_setting(key: str, catalog: Catalog, locale: hikari.Locale | str) -> ui.TextDisplay:
+    return _labelled_value(catalog.text(locale, key), f"-# {catalog.text(locale, f'{key}.hint')}")
 
 
 def _missing_permissions_warning(

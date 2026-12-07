@@ -208,9 +208,7 @@ class Panel(risa.View):
                     ),
                     placeholder=catalog.text(locale, "starboard-panel.react-on-post"),
                 )
-                return behaviour_page(
-                    config, catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back
-                )
+                return behaviour_page(catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back)
             case Page.POST:
                 name_style, jump_link = followed_look(settings)
                 name_styles = ui.TextSelect(

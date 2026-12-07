@@ -33,12 +33,11 @@ from settings_bot import (
 
 DELETED_POSTS = "Choose what happens to deleted posts"
 REACTIONS = "Choose my reactions on posts"
-EDITS_ON = "### Follow edits\n-# When someone edits a starred message, I edit its post to match."
-DELETIONS_ON = "### Follow deletions\n-# When someone deletes a starred message, I delete its post too."
-FREEZE = (
-    "### When a post is deleted\n-# When someone deletes a post, the message stops counting and stays off the board."
-)
-PLUS = "### My reactions on posts\n-# When I post a message, I react to the post with the first plus emoji."
+EDITS = "### Follow edits\n-# When someone edits a starred message, I edit its post to match."
+DELETIONS = "### Follow deletions\n-# When someone deletes a starred message, I delete its post too."
+ON_POST_DELETED = "### When a post is deleted\n-# What happens when someone deletes a post on the board by hand."
+REACTIONS_LINE = "### My reactions on posts\n-# Which emojis I react with on a post when I post a message."
+PAGE = [BEHAVIOUR_HEADER, EDITS, DELETIONS, ON_POST_DELETED, REACTIONS_LINE]
 DELETED_POST_OPTIONS = [
     (
         "Nothing",
@@ -84,7 +83,7 @@ async def test_behaviour_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
     screen = await bot.command("behaviour")
 
     assert screen.accent == STARBOARD.accent_color
-    assert screen.texts == [BEHAVIOUR_HEADER, EDITS_ON, DELETIONS_ON, FREEZE, PLUS]
+    assert screen.texts == PAGE
     assert screen.switch("Follow edits") == ON_SWITCH
     assert screen.switch("Follow deletions") == ON_SWITCH
     assert screen.sections["Follow edits"]["style"] == hikari.ButtonStyle.SECONDARY
@@ -116,12 +115,10 @@ async def test_behaviour_page_speaks_the_callers_language(bot: SettingsBot, hub:
 
     assert screen.texts == [
         f"# {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
-        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, bleibt ihr Post, wie er war.",
-        "### Löschungen übernehmen\n-# Löscht jemand eine Nachricht mit Sternen, bleibt ihr Post auf dem Board.",
-        "### Wenn ein Post gelöscht wird\n"
-        "-# Löscht jemand einen Post, zählt die Nachricht nicht mehr und gilt als von Moderatoren entfernt.",
-        "### Meine Reaktionen auf Posts\n"
-        "-# Poste ich eine Nachricht, reagiere ich auf den Post mit dem ersten Plus- und ersten Minus-Emoji.",
+        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihren Post an.",
+        "### Löschungen übernehmen\n-# Löscht jemand eine Nachricht mit Sternen, lösche ich auch ihren Post.",
+        "### Wenn ein Post gelöscht wird\n-# Was geschieht, wenn jemand einen Post auf dem Board von Hand löscht.",
+        "### Meine Reaktionen auf Posts\n-# Womit ich auf einen Post reagiere, wenn ich eine Nachricht poste.",
     ]
     assert screen.switch("Bearbeitungen übernehmen") == ("Aus", BUTTON_ICONS["toggle_off"])
     assert screen.switch("Löschungen übernehmen") == ("Aus", BUTTON_ICONS["toggle_off"])
@@ -156,33 +153,20 @@ async def test_unset_choices_show_what_posts_follow(bot: SettingsBot, hub: FakeH
 
     screen = await bot.command("behaviour")
 
-    assert screen.texts[3:] == [
-        "### When a post is deleted\n-# When someone deletes a post, the next reaction can post the message again.",
-        PLUS,
-    ]
+    assert screen.texts == PAGE
     assert picked(screen, DELETED_POSTS) == ["Nothing"]
     assert picked(screen, REACTIONS) == ["Plus"]
 
 
 @pytest.mark.parametrize(
-    ("setting", "written", "path", "text"),
+    ("setting", "written", "path"),
     [
-        (
-            "Follow edits",
-            Settings(guild_id=GUILD, sync_edits=False),
-            "sync_edits",
-            "### Follow edits\n-# When someone edits a starred message, its post stays as it was.",
-        ),
-        (
-            "Follow deletions",
-            Settings(guild_id=GUILD, sync_deletes=False),
-            "sync_deletes",
-            "### Follow deletions\n-# When someone deletes a starred message, its post stays on the board.",
-        ),
+        ("Follow edits", Settings(guild_id=GUILD, sync_edits=False), "sync_edits"),
+        ("Follow deletions", Settings(guild_id=GUILD, sync_deletes=False), "sync_deletes"),
     ],
 )
 async def test_behaviour_switches_write_only_their_field(
-    bot: SettingsBot, hub: FakeHub, setting: str, written: Settings, path: str, text: str
+    bot: SettingsBot, hub: FakeHub, setting: str, written: Settings, path: str
 ) -> None:
     configs, _, _ = hub
     behaviour = await bot.command("behaviour")
@@ -192,7 +176,7 @@ async def test_behaviour_switches_write_only_their_field(
     assert configs.updates == [UpdateSettingsRequest(settings=written, update_mask=FieldMask(paths=[path]))]
     screen = bot.updated_screen()
     assert screen.switch(setting) == OFF_SWITCH
-    assert text in screen.texts
+    assert screen.texts == PAGE
     await bot.click(screen, setting)
     assert bot.updated_screen().switch(setting) == ON_SWITCH
 
@@ -244,8 +228,9 @@ async def test_on_post_deleted_select_writes_only_its_field(
         )
     ]
     screen = bot.updated_screen()
-    assert screen.texts[3] == f"### When a post is deleted\n-# {hint}"
+    assert screen.texts == PAGE
     assert picked(screen, DELETED_POSTS) == [label]
+    assert (label, OnPostDeleted.Name(value), hint) in options(screen, DELETED_POSTS)
 
 
 @pytest.mark.parametrize(
@@ -274,8 +259,9 @@ async def test_react_on_post_select_writes_only_its_field(
         )
     ]
     screen = bot.updated_screen()
-    assert screen.texts[4] == f"### My reactions on posts\n-# {hint}"
+    assert screen.texts == PAGE
     assert picked(screen, REACTIONS) == [label]
+    assert (label, ReactOnPost.Name(value), hint) in options(screen, REACTIONS)
 
 
 async def test_a_hub_refusal_leaves_the_behaviour_unchanged(bot: SettingsBot, hub: FakeHub) -> None:

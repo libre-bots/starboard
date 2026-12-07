@@ -35,19 +35,20 @@ from settings_bot import (
 
 NAMES = "Choose the name posts show"
 JUMP_LINKS = "Choose how posts link to the message"
-DISPLAY_NAME = "### Author's name\n-# Posts show the name the author has on every server."
-MENTION_OFF = "### Mention the author\n-# Posts name the author in bold."
-AVATAR_ON = "### Avatar\n-# Posts show the author's avatar beside their name."
-REPLY_ON = "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers."
-MESSAGE_LINK = (
-    "### Link to the message\n-# The message's link beside the count, which Discord shows with the channel's name."
-)
-LINKS_AS_TEXT_OFF = "### Links as text\n-# Posts show the link previews of the message."
+SETTINGS = [
+    "### Author's name\n-# Which of the author's names the post shows.",
+    "### Mention the author\n-# The post mentions the author without a ping instead of naming them.",
+    "### Avatar\n-# The post shows the author's avatar beside their name.",
+    "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers.",
+    "### Link to the message\n-# How the post links to the message it copies.",
+    "### Links as text\n-# The post leaves out link previews and keeps the links in its text.",
+]
 LIMITS = [
     "### Text length\n```py\n1000\n```\n-# Longer text is cut at this many characters.",
     "### Images\n```py\n4\n```\n-# A post shows at most this many images, videos and stickers.",
     "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
 ]
+PAGE = [POST_HEADER, *SETTINGS, *LIMITS]
 NAME_OPTIONS = [
     (
         "Nickname",
@@ -110,16 +111,7 @@ async def test_post_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
     screen = await bot.command("post")
 
     assert screen.accent == STARBOARD.accent_color
-    assert screen.texts == [
-        POST_HEADER,
-        DISPLAY_NAME,
-        MENTION_OFF,
-        AVATAR_ON,
-        REPLY_ON,
-        MESSAGE_LINK,
-        LINKS_AS_TEXT_OFF,
-        *LIMITS,
-    ]
+    assert screen.texts == PAGE
     assert screen.switch("Mention the author") == OFF_SWITCH
     assert screen.switch("Avatar") == ON_SWITCH
     assert screen.switch("Replied-to message") == ON_SWITCH
@@ -156,12 +148,12 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
 
     assert screen.texts == [
         f"# {POST_ICON} Post\n-# Wie ein Post aussieht: Name des Autors, Link, Vorschauen und Grenzen.",
-        "### Name des Autors\n-# Posts zeigen den Spitznamen des Autors auf diesem Server, sonst seinen Anzeigenamen.",
-        "### Autor erwähnen\n-# Posts erwähnen den Autor, statt ihn zu nennen, ohne ihn anzupingen.",
-        "### Avatar\n-# Posts zeigen keinen Avatar.",
-        "### Beantwortete Nachricht\n-# Der Post einer Antwort lässt die Nachricht weg, auf die sie antwortet.",
-        "### Link zur Nachricht\n-# Ein Button „Zur Nachricht springen“ unten im Post.",
-        "### Links als Text\n-# Posts lassen Linkvorschauen weg; Links bleiben im Text, wie sie geschrieben wurden.",
+        "### Name des Autors\n-# Welchen der Namen des Autors der Post zeigt.",
+        "### Autor erwähnen\n-# Der Post erwähnt den Autor ohne Ping, statt ihn beim Namen zu nennen.",
+        "### Avatar\n-# Der Post zeigt den Avatar des Autors neben seinem Namen.",
+        "### Beantwortete Nachricht\n-# Der Post einer Antwort zeigt einen Ausschnitt der beantworteten Nachricht.",
+        "### Link zur Nachricht\n-# Wie der Post auf die Nachricht verlinkt, die er zeigt.",
+        "### Links als Text\n-# Der Post lässt Linkvorschauen weg und behält die Links in seinem Text.",
         "### Textlänge\n```py\n200\n```\n-# Längerer Text wird nach so vielen Zeichen gekürzt.",
         "### Bilder\n```py\n1\n```\n-# Ein Post zeigt höchstens so viele Bilder, Videos und Sticker.",
         "### Embeds\n```py\n0\n```\n-# Ein Post zeigt höchstens so viele Linkvorschauen und Embeds.",
@@ -201,43 +193,22 @@ async def test_unset_choices_show_what_posts_follow(bot: SettingsBot, hub: FakeH
 
     screen = await bot.command("post")
 
-    assert screen.texts[1] == DISPLAY_NAME
-    assert screen.texts[5] == MESSAGE_LINK
+    assert screen.texts[:7] == [POST_HEADER, *SETTINGS]
     assert picked(screen, NAMES) == ["Display name"]
     assert picked(screen, JUMP_LINKS) == ["Message link"]
 
 
 @pytest.mark.parametrize(
-    ("setting", "written", "path", "text"),
+    ("setting", "written", "path"),
     [
-        (
-            "Mention the author",
-            Settings(guild_id=GUILD, mention_author=True),
-            "mention_author",
-            "### Mention the author\n-# Posts mention the author instead of naming them, without pinging them.",
-        ),
-        (
-            "Avatar",
-            Settings(guild_id=GUILD, show_avatar=False),
-            "show_avatar",
-            "### Avatar\n-# Posts show no avatar.",
-        ),
-        (
-            "Replied-to message",
-            Settings(guild_id=GUILD, show_reply=False),
-            "show_reply",
-            "### Replied-to message\n-# The post of a reply leaves out the message it answers.",
-        ),
-        (
-            "Links as text",
-            Settings(guild_id=GUILD, links_as_text=True),
-            "links_as_text",
-            "### Links as text\n-# Posts leave out link previews; links stay in the text as written.",
-        ),
+        ("Mention the author", Settings(guild_id=GUILD, mention_author=True), "mention_author"),
+        ("Avatar", Settings(guild_id=GUILD, show_avatar=False), "show_avatar"),
+        ("Replied-to message", Settings(guild_id=GUILD, show_reply=False), "show_reply"),
+        ("Links as text", Settings(guild_id=GUILD, links_as_text=True), "links_as_text"),
     ],
 )
 async def test_post_switches_write_only_their_field(
-    bot: SettingsBot, hub: FakeHub, setting: str, written: Settings, path: str, text: str
+    bot: SettingsBot, hub: FakeHub, setting: str, written: Settings, path: str
 ) -> None:
     configs, _, _ = hub
     post = await bot.command("post")
@@ -248,7 +219,7 @@ async def test_post_switches_write_only_their_field(
     assert configs.updates == [UpdateSettingsRequest(settings=written, update_mask=FieldMask(paths=[path]))]
     screen = bot.updated_screen()
     assert screen.switch(setting) != before
-    assert text in screen.texts
+    assert screen.texts == PAGE
     await bot.click(screen, setting)
     assert bot.updated_screen().switch(setting) == before
 
@@ -284,8 +255,7 @@ async def test_name_select_writes_only_its_field(
         )
     ]
     screen = bot.updated_screen()
-    hint = next(hint for option, _, hint in NAME_OPTIONS if option == label)
-    assert screen.texts[1] == f"### Author's name\n-# {hint}"
+    assert screen.texts == PAGE
     assert picked(screen, NAMES) == [label]
 
 
@@ -306,8 +276,7 @@ async def test_jump_link_select_writes_only_its_field(
         )
     ]
     screen = bot.updated_screen()
-    hint = next(hint for option, _, hint in JUMP_LINK_OPTIONS if option == label)
-    assert screen.texts[5] == f"### Link to the message\n-# {hint}"
+    assert screen.texts == PAGE
     assert picked(screen, JUMP_LINKS) == [label]
 
 
