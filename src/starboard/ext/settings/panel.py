@@ -558,7 +558,8 @@ class Panel(risa.View):
             for name, (lowest, highest, key) in POST_LIMITS.items()
         ]
         title = catalog.text(locale, "starboard-post-modal.title")
-        custom_id = _modal_id(LIMITS_MODAL, *stored.values())
+        # The opened values tell the submission what changed; they change the id for the draft rule too.
+        custom_id = ":".join((LIMITS_MODAL, *stored.values()))
         await ctx.interaction.create_modal_response(title, custom_id, components=fields)
 
     @risa.handler

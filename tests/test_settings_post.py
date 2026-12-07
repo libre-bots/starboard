@@ -445,10 +445,34 @@ async def test_the_limits_modal_is_a_new_one_when_the_limits_changed(bot: Settin
 
     changed = Modal(await bot.click(await bot.command("post"), "Text length"))
 
-    assert before.custom_id == again.custom_id
-    assert changed.custom_id != before.custom_id
-    assert changed.custom_id.startswith("starboard-limits:")
+    assert before.custom_id == again.custom_id == "starboard-limits:1000:4:4"
+    assert changed.custom_id == "starboard-limits:1000:2:4"
     assert changed.fields[1]["value"] == "2"
+
+
+async def test_limits_modal_keeps_a_limit_someone_changed_since_it_opened(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+    configs.configs[GUILD].settings.max_images = 2
+
+    submitted = await bot.submit(modal, "500", "4", "4")
+
+    assert configs.updates == [limits(max_content=500)]
+    assert configs.configs[GUILD].settings.max_images == 2
+    assert [text.split("\n")[2] for text in redrawn(submitted).texts[7:]] == ["500", "2", "4"]
+
+
+async def test_limits_modal_writes_what_was_typed_over_a_limit_changed_since_it_opened(
+    bot: SettingsBot, hub: FakeHub
+) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+    configs.configs[GUILD].settings.max_images = 2
+
+    await bot.submit(modal, "1000", "6", "4")
+
+    assert configs.updates == [limits(max_images=6)]
+    assert configs.configs[GUILD].settings.max_images == 6
 
 
 async def test_a_changed_look_shows_when_the_page_opens_again(bot: SettingsBot) -> None:

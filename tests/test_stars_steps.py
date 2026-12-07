@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import http
 import logging
 from typing import Any
 
@@ -525,39 +526,73 @@ async def test_a_post_with_nicknames_reads_the_author_from_discord(
 
     ((_, post),) = starred.sent_posts()
     assert post.texts[0] == "**Ally**\nLook at this"
-    starred.cache.get_member.assert_called_once_with(GUILD, AUTHOR)
     starred.rest.fetch_member.assert_awaited_once_with(GUILD, AUTHOR)
 
 
-async def test_a_post_with_nicknames_takes_the_author_from_the_cache(
+async def test_a_post_with_nicknames_does_not_trust_an_old_nickname_in_the_cache(
     engine: Engine, starred: Discord, stars_hub: StarsHub
 ) -> None:
     entries, _, _ = stars_hub
     engine.configs[GUILD] = board_config(name_style=NAME_STYLE_NICKNAME)
     starred.cache.get_member.return_value = starred.entities.deserialize_member(
-        member(AUTHOR, "alice", "Al"), guild_id=hikari.Snowflake(GUILD)
+        member(AUTHOR, "alice", "Old"), guild_id=hikari.Snowflake(GUILD)
     )
+    starred.members[AUTHOR] = member(AUTHOR, "alice", "Ally")
     entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
 
     await engine.stars.count_report_and_act(EVENT)
 
     ((_, post),) = starred.sent_posts()
-    assert post.texts[0] == "**Al**\nLook at this"
-    starred.rest.fetch_member.assert_not_awaited()
+    assert post.texts[0] == "**Ally**\nLook at this"
 
 
-async def test_a_post_with_nicknames_names_an_author_who_left_by_display_name(
-    engine: Engine, starred: Discord, stars_hub: StarsHub
+@pytest.mark.parametrize(
+    "error",
+    [
+        hikari.NotFoundError(url="", headers={}, raw_body="", message="Unknown Member", code=10007),
+        hikari.ForbiddenError(url="", headers={}, raw_body="", message="Missing Access", code=50001),
+        hikari.InternalServerError(url="", status=http.HTTPStatus.BAD_GATEWAY, headers={}, raw_body=""),
+    ],
+    ids=["left", "forbidden", "discord-down"],
+)
+async def test_a_post_with_nicknames_names_the_author_by_display_name_when_discord_has_no_member(
+    engine: Engine, starred: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture, error: hikari.HTTPError
 ) -> None:
     entries, _, _ = stars_hub
     engine.configs[GUILD] = board_config(name_style=NAME_STYLE_NICKNAME)
+    starred.rest.fetch_member.side_effect = error
     entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
 
-    await engine.stars.count_report_and_act(EVENT)
+    with caplog.at_level(logging.INFO, logger="starboard.ext.stars.steps"):
+        await engine.stars.count_report_and_act(EVENT)
 
     ((_, post),) = starred.sent_posts()
     assert post.texts[0] == "**Alice**\nLook at this"
     assert len(entries.confirmations) == 1
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert warnings == [
+        f"Could not read author {AUTHOR} of message {ORIGINAL} in guild {GUILD}: {type(error).__name__}"
+    ]
+
+
+async def test_a_moved_post_with_nicknames_goes_out_when_discord_has_no_member(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(name_style=NAME_STYLE_NICKNAME)
+    starred.rest.fetch_member.side_effect = hikari.InternalServerError(
+        url="", status=http.HTTPStatus.BAD_GATEWAY, headers={}, raw_body=""
+    )
+    entries.answers.append(
+        ReportStarsResponse(action=ACTION_MOVE, claim_token=77, old_post=Post(channel_id=OLD_BOARD, message_id=POST))
+    )
+    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    ((board, post),) = starred.sent_posts()
+    assert board == BOARD
+    assert post.texts[0] == "**Alice**\nLook at this"
 
 
 async def test_a_post_of_a_webhook_with_nicknames_reads_no_member(

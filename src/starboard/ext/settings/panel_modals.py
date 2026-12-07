@@ -11,7 +11,7 @@ from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
 
 from starboard.ext.settings.emojis import change_emojis
-from starboard.ext.settings.hub_calls import get_config, update_settings
+from starboard.ext.settings.hub_calls import update_settings
 from starboard.ext.settings.pages import POST_LIMITS, Page, explain_refused_setting, refusal
 from starboard.ext.settings.panel import (
     COUNTING_MODAL,
@@ -136,6 +136,7 @@ async def change_limits_after_the_modal(
         raise RuntimeError("the settings panel runs in servers only")
     locale = interaction.locale
     typed = {field.custom_id: field.value.strip() for row in interaction.components for field in row.components}
+    opened = dict(zip(POST_LIMITS, interaction.custom_id.split(":")[1:], strict=False))
     # The panel stays on screen while the hub writes, and Discord drops an answer that comes after three seconds.
     await interaction.create_initial_response(hikari.ResponseType.DEFERRED_MESSAGE_UPDATE)
 
@@ -161,8 +162,8 @@ async def change_limits_after_the_modal(
         numbers[name] = int(value)
     if refused is None:
         try:
-            stored = (await get_config(configs, reporter, bot, guild_id)).settings
-            paths = [name for name, number in numbers.items() if number != getattr(stored, name)]
+            # A limit left as it was opened stays out, so one another admin changed meanwhile is kept.
+            paths = [name for name, number in numbers.items() if str(number) != opened.get(name)]
             changed = Settings(guild_id=guild_id)
             for name in paths:
                 setattr(changed, name, numbers[name])
