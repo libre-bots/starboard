@@ -22,23 +22,26 @@ async def switch_off_a_deleted_board(
     configs: ConfigCache = lightbulb.di.INJECTED,
     config_service: ConfigServiceStub = lightbulb.di.INJECTED,
 ) -> None:
-    """Switch the board off with `UpdateSettings` when its channel is deleted; the server picks a new one to go on."""
+    """Switch the board off and clear its channel with `UpdateSettings` when the channel is deleted."""
     config = configs.get(event.guild_id)
-    if config is None or not config.settings.enabled or config.settings.channel_id != event.channel_id:
+    if config is None or config.settings.channel_id != event.channel_id:
         return
     request = UpdateSettingsRequest(
-        settings=Settings(guild_id=event.guild_id, enabled=False), update_mask=FieldMask(paths=["enabled"])
+        settings=Settings(guild_id=event.guild_id, enabled=False, channel_id=0),
+        update_mask=FieldMask(paths=["enabled", "channel_id"]),
     )
     try:
         await call_hub("UpdateSettings", config_service.UpdateSettings(request, timeout=_HUB_TIMEOUT))
     except HubError as exc:
         _LOGGER.warning(
-            "Could not switch off the board of guild %s after its channel %s was deleted: %s",
+            "Could not switch off and clear the board of guild %s after its channel %s was deleted: %s",
             event.guild_id,
             event.channel_id,
             exc,
         )
         return
     _LOGGER.info(
-        "Switched off the board of guild %s, because its channel %s was deleted", event.guild_id, event.channel_id
+        "Switched off and cleared the board of guild %s, because its channel %s was deleted",
+        event.guild_id,
+        event.channel_id,
     )

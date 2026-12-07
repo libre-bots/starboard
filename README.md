@@ -13,7 +13,7 @@ count; the bot then reports the counts to the hub, which decides whether to post
 
 Posts keep up with their originals: an edit rebuilds the post while the server syncs edits, deleting the original
 deletes its post while it syncs deletions, and a post deleted by hand is left off the board, posted again or frozen,
-as the server chose. Deleting the board channel switches the board off until it is switched on again with a new channel. Once a minute the
+as the server chose. Deleting the board channel switches the board off and clears its channel until a new one is chosen. Once a minute the
 bot deletes the posts the hub still lists for deletion, such as those of a person who had their data deleted.
 
 Members who may manage a server change the starboard with `/settings`:
