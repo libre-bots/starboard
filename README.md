@@ -79,7 +79,7 @@ mise install
 - `make lint`: ruff, pyright and actionlint
 - `make test`: the tests
 - `make e2e`: starts the released hub with Postgres from `compose.e2e.yaml` (project `starboard-e2e`, port 55051),
-  runs the tests that drive the bot's hub calls against it, and removes it again
+  runs the tests in `e2e/` that drive the bot's hub calls against it, and removes it again
 - `make assets`: downloads the bot's avatar, banner and emojis from the `.github` repository into
   `src/starboard/assets/`, which `python -m starboard.setup` needs outside Docker. The image downloads them when it is
   built, at the commit named by `BRAND_COMMIT` in the `Dockerfile`.

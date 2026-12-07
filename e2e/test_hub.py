@@ -3,10 +3,10 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncGenerator
 from itertools import count
+from unittest.mock import patch
 
 import hikari
 import pytest
-from conftest import ENVIRONMENT
 from google.protobuf.field_mask_pb2 import FieldMask
 from librebots.hub.v1.privacy_pb2 import DeleteUserDataRequest
 from librebots.hub.v1.shards_pb2 import ShardSet
@@ -15,6 +15,8 @@ from librebots.starboard.v1.starboard_pb2 import (
     ENTRY_STATE_OFF,
     ENTRY_STATE_POSTED,
     ON_POST_DELETED_REPOST,
+    ConfirmPostDeletedRequest,
+    ConfirmPostDeletedResponse,
     Entry,
     GetEntryRequest,
     Settings,
@@ -27,10 +29,16 @@ from stars_bot import BOARD, CHANNEL, GUILD, Discord, Engine, message, user
 from starboard.ext.stars.listed_posts import delete_listed_posts
 from starboard.ext.stars.tasks import OriginalDeleted, PostDeleted, StarsChanged
 
-pytestmark = pytest.mark.e2e
-
 # compose.e2e.yaml lists the hash of this token.
 TOKEN = "starboard-e2e-token"
+ENVIRONMENT = {
+    "DISCORD_TOKEN": "not-used-by-the-e2e-tests",
+    "HUB_TOKEN": TOKEN,
+    "HUB_TLS": "false",
+    "OPERATOR_NAME": "Libre Bots",
+    "OPERATOR_CONTACT": "contact@example.org",
+    "PRIVACY_POLICY_URL": "https://example.org/privacy",
+}
 STAR = "⭐"
 TAKE = TakePostsToDeleteRequest(shards=ShardSet(shard_ids=[0], shard_count=1))
 originals = count(5000)
@@ -69,7 +77,7 @@ async def starboard() -> AsyncGenerator[Starboard]:
     address = os.environ.get("E2E_HUB_ADDRESS")
     if not address:
         pytest.fail("Set E2E_HUB_ADDRESS to the hub of compose.e2e.yaml, as make e2e does")
-    hub = await connect_hub(Config.from_env({**ENVIRONMENT, "HUB_ADDRESS": address, "HUB_TOKEN": TOKEN}), timeout=30)
+    hub = await connect_hub(Config.from_env({**ENVIRONMENT, "HUB_ADDRESS": address}), timeout=30)
     try:
         await GuildReporter(hub).joined(GUILD, preferred_locale="en-US", member_count=10)
         board = Settings(guild_id=GUILD, enabled=True, channel_id=BOARD, required=3)
@@ -115,8 +123,21 @@ async def test_a_listed_post_comes_out_of_take_posts_to_delete_and_is_deleted(st
     (post,) = sent(starboard)
 
     await starboard.hub.privacy.DeleteUserData(DeleteUserDataRequest(user_id=410))
-    await delete_listed_posts(starboard.discord.bot, starboard.engine.entries)
+    entries = starboard.engine.entries
+    confirm = entries.ConfirmPostDeleted
+    confirmed: list[ConfirmPostDeletedRequest] = []
 
+    async def confirm_and_record(
+        request: ConfirmPostDeletedRequest, timeout: float | None = None
+    ) -> ConfirmPostDeletedResponse:
+        response = await confirm(request, timeout=timeout)
+        confirmed.append(request)
+        return response
+
+    with patch.object(entries, "ConfirmPostDeleted", side_effect=confirm_and_record):
+        await delete_listed_posts(starboard.discord.bot, entries)
+
+    assert confirmed == [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=post)]
     starboard.discord.rest.delete_message.assert_awaited_once_with(BOARD, post)
     assert post not in starboard.discord.messages
     assert post not in await starboard.listed()

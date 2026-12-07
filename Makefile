@@ -16,8 +16,9 @@ test:
 	uv run --locked pytest
 
 e2e:
-	$(E2E_COMPOSE) up --detach --wait
-	E2E_HUB_ADDRESS=127.0.0.1:55051 uv run --locked pytest -m e2e; status=$$?; $(E2E_COMPOSE) down --volumes; exit $$status
+	trap '$(E2E_COMPOSE) down --volumes' EXIT; \
+	$(E2E_COMPOSE) up --detach --wait && \
+	E2E_HUB_ADDRESS=127.0.0.1:55051 uv run --locked pytest e2e
 
 assets:
 	mkdir -p src/starboard/assets/emojis
