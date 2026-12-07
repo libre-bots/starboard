@@ -7,17 +7,28 @@ import hikari
 import msgspec
 import risa
 from librebots.kit import ApplicationEmojis, BotInfo, Catalog, GuildLanguages, GuildReporter
-from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, Config, Settings
+from librebots.starboard.v1.starboard_pb2 import (
+    EMOJI_KIND_DOWN,
+    EMOJI_KIND_UP,
+    Config,
+    OnPostDeleted,
+    ReactOnPost,
+    Settings,
+)
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
 
 from starboard.ext.settings.checks import TYPED_EMOJIS_LIMIT, missing_board_permissions
 from starboard.ext.settings.hub_calls import get_config, set_language, update_settings
 from starboard.ext.settings.pages import (
+    ON_POST_DELETED,
+    REACT_ON_POST,
     Page,
+    behaviour_page,
     board_page,
     counting_page,
     emojis_page,
+    followed_behaviour,
     language_page,
     overview_page,
     permissions_refusal,
@@ -118,9 +129,7 @@ class Panel(risa.View):
                 }
                 return overview_page(
                     config,
-                    self.custom_emojis,
                     self.missing,
-                    self.language,
                     self.avatar,
                     catalog,
                     icons,
@@ -161,6 +170,39 @@ class Panel(risa.View):
                     emoji=icons.emoji("edit"),
                 )
                 return emojis_page(config, self.custom_emojis, catalog, icons, locale, accent, change, back)
+            case Page.BEHAVIOUR:
+                on_post_deleted, react_on_post = followed_behaviour(settings)
+                edits = _switch_button(self.follow_edits, settings.sync_edits, catalog, icons, locale)
+                deletions = _switch_button(self.follow_deletions, settings.sync_deletes, catalog, icons, locale)
+                deleted_post = ui.TextSelect(
+                    self.choose_on_post_deleted,
+                    *(
+                        ui.SelectOption(
+                            catalog.text(locale, key),
+                            OnPostDeleted.Name(value),
+                            description=catalog.text(locale, f"{key}-hint"),
+                            default=value == on_post_deleted,
+                        )
+                        for value, key in ON_POST_DELETED.items()
+                    ),
+                    placeholder=catalog.text(locale, "starboard-panel.on-post-deleted"),
+                )
+                reactions = ui.TextSelect(
+                    self.choose_react_on_post,
+                    *(
+                        ui.SelectOption(
+                            catalog.text(locale, key),
+                            ReactOnPost.Name(value),
+                            description=catalog.text(locale, f"{key}-hint"),
+                            default=value == react_on_post,
+                        )
+                        for value, key in REACT_ON_POST.items()
+                    ),
+                    placeholder=catalog.text(locale, "starboard-panel.react-on-post"),
+                )
+                return behaviour_page(
+                    config, catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back
+                )
             case Page.LANGUAGE:
                 named = sorted(
                     ((catalog.text(code, "kit-language-name"), str(code)) for code in catalog.locales),
@@ -313,6 +355,56 @@ class Panel(risa.View):
         title = catalog.text(locale, "starboard-emojis-modal.title")
         custom_id = _modal_id(EMOJIS_MODAL, stored_plus, stored_minus)
         await ctx.interaction.create_modal_response(title, custom_id, components=[plus, minus])
+
+    @risa.handler
+    async def follow_edits(
+        self,
+        ctx: risa.ComponentContext,
+        followed: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, sync_edits=followed)
+        self.config = await update_settings(configs, reporter, bot, changed, ["sync_edits"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def follow_deletions(
+        self,
+        ctx: risa.ComponentContext,
+        followed: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, sync_deletes=followed)
+        self.config = await update_settings(configs, reporter, bot, changed, ["sync_deletes"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def choose_on_post_deleted(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, on_post_deleted=OnPostDeleted.Value(ctx.values[0]))
+        self.config = await update_settings(configs, reporter, bot, changed, ["on_post_deleted"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def choose_react_on_post(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, react_on_post=ReactOnPost.Value(ctx.values[0]))
+        self.config = await update_settings(configs, reporter, bot, changed, ["react_on_post"])
+        await ctx.rerender()
 
     @risa.handler
     async def choose_language(

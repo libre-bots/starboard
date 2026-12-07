@@ -40,6 +40,7 @@ STARBOARD = BotInfo(
 )
 ICON_IDS = {
     "back": hikari.Snowflake(801),
+    "behaviour": hikari.Snowflake(814),
     "board": hikari.Snowflake(802),
     "counting": hikari.Snowflake(803),
     "edit": hikari.Snowflake(804),
@@ -59,6 +60,7 @@ ICONS = {stem: f"<:{ICON_NAMES[emoji_id]}:{emoji_id}>" for stem, emoji_id in ICO
 BUTTON_ICONS = {stem: {"id": str(emoji_id)} for stem, emoji_id in ICON_IDS.items()}
 ON_SWITCH = ("On", BUTTON_ICONS["toggle_on"])
 OFF_SWITCH = ("Off", BUTTON_ICONS["toggle_off"])
+BEHAVIOUR_ICON = ICONS["behaviour"]
 BOARD_ICON = ICONS["board"]
 COUNTING_ICON = ICONS["counting"]
 EMOJIS_ICON = ICONS["emojis"]
@@ -74,6 +76,7 @@ COUNTING_HEADER = (
     f"# {COUNTING_ICON} Counting\n-# How many reactions bring a message to the board, and which ones count."
 )
 EMOJIS_HEADER = f"# {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message."
+BEHAVIOUR_HEADER = f"# {BEHAVIOUR_ICON} Behaviour\n-# How posts follow their messages, and how I react to them."
 LANGUAGE_HEADER = f"# {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see."
 BOARD_PERMISSIONS = (
     hikari.Permissions.VIEW_CHANNEL

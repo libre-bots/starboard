@@ -5,19 +5,39 @@ from collections.abc import Iterable, Mapping, Sequence
 
 import hikari
 from librebots.kit import ApplicationEmojis, Catalog, HubRequestError
-from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, Config, Emoji, EmojiKind
+from librebots.starboard.v1.starboard_pb2 import (
+    EMOJI_KIND_DOWN,
+    EMOJI_KIND_UP,
+    ON_POST_DELETED_FREEZE,
+    ON_POST_DELETED_NOTHING,
+    ON_POST_DELETED_REPOST,
+    ON_POST_DELETED_TRASH,
+    REACT_ON_POST_NONE,
+    REACT_ON_POST_UPVOTE,
+    REACT_ON_POST_UPVOTE_DOWNVOTE,
+    Config,
+    Emoji,
+    EmojiKind,
+    OnPostDeleted,
+    ReactOnPost,
+    Settings,
+)
 from risa import ui
 
 from starboard.ext.settings.checks import BOARD_PERMISSIONS
 
 __all__ = [
+    "ON_POST_DELETED",
+    "REACT_ON_POST",
     "RED",
     "Page",
+    "behaviour_page",
     "board_page",
     "counting_page",
     "emoji_markup",
     "emojis_page",
     "explain_refused_setting",
+    "followed_behaviour",
     "language_page",
     "overview_page",
     "permissions_refusal",
@@ -34,6 +54,18 @@ _REFUSED_SETTINGS = {
     "REASON_INVALID_SETTING": "starboard-error-setting",
     "REASON_LIMIT_REACHED": "starboard-error-limit",
 }
+# Each value's catalog key names it; `<key>-hint` says in a line what it does.
+ON_POST_DELETED = {
+    ON_POST_DELETED_NOTHING: "starboard-on-post-deleted.nothing",
+    ON_POST_DELETED_REPOST: "starboard-on-post-deleted.repost",
+    ON_POST_DELETED_FREEZE: "starboard-on-post-deleted.freeze",
+    ON_POST_DELETED_TRASH: "starboard-on-post-deleted.trash",
+}
+REACT_ON_POST = {
+    REACT_ON_POST_NONE: "starboard-react-on-post.none",
+    REACT_ON_POST_UPVOTE: "starboard-react-on-post.upvote",
+    REACT_ON_POST_UPVOTE_DOWNVOTE: "starboard-react-on-post.upvote-downvote",
+}
 
 
 class Page(enum.StrEnum):
@@ -41,6 +73,7 @@ class Page(enum.StrEnum):
     BOARD = "board"
     COUNTING = "counting"
     EMOJIS = "emojis"
+    BEHAVIOUR = "behaviour"
     LANGUAGE = "language"
 
 
@@ -49,6 +82,7 @@ _AREAS = {
     Page.BOARD: "starboard-board",
     Page.COUNTING: "starboard-counting",
     Page.EMOJIS: "starboard-emojis",
+    Page.BEHAVIOUR: "starboard-behaviour",
     Page.LANGUAGE: "starboard-language",
 }
 
@@ -101,9 +135,7 @@ def explain_refused_setting(
 
 def overview_page(
     config: Config,
-    known: Mapping[int, hikari.CustomEmoji],
     missing: Sequence[hikari.Permissions],
-    language: str,
     avatar: str | None,
     catalog: Catalog,
     icons: ApplicationEmojis,
@@ -111,25 +143,6 @@ def overview_page(
     accent: int,
     opens: Mapping[Page, ui.Button],
 ) -> ui.Container:
-    settings = config.settings
-    channel = f"<#{settings.channel_id}>" if settings.channel_id else catalog.text(locale, "starboard-board.no-channel")
-    remove_at = settings.remove_at if settings.HasField("remove_at") else settings.required - 1
-    none = catalog.text(locale, "starboard-emojis.none")
-    shown = [shown_emojis(config, kind, known, catalog, locale) for kind in (EMOJI_KIND_UP, EMOJI_KIND_DOWN)]
-    plus, minus = (" ".join([*drawn, *deleted]) or none for drawn, deleted in shown)
-    flag, name = catalog.text(language, "starboard-language.flag"), catalog.text(language, "kit-language-name")
-    state = with_icon(icons.markup("toggle_off"), catalog.text(locale, "starboard-state.off"))
-    if settings.enabled:
-        state = with_icon(icons.markup("toggle_on"), catalog.text(locale, "starboard-state.on"))
-    summaries = {
-        Page.BOARD: f"{channel} · {state}",
-        Page.COUNTING: catalog.text(
-            locale, "starboard-overview.counting", required=settings.required, remove_at=remove_at
-        ),
-        Page.EMOJIS: catalog.text(locale, "starboard-overview.emojis", plus=plus, minus=minus),
-        Page.LANGUAGE: f"{flag} {name}",
-    }
-
     title, subtitle = (
         catalog.text(locale, "starboard-overview.title"),
         catalog.text(locale, "starboard-overview.subtitle"),
@@ -141,9 +154,10 @@ def overview_page(
     ]
     for page, key in _AREAS.items():
         area = with_icon(icons.markup(page.value), catalog.text(locale, f"{key}.title"))
-        children.append(ui.Section(_labelled_value(area, summaries[page]), accessory=opens[page]))
+        about = catalog.text(locale, f"{key}.subtitle")
+        children.append(ui.Section(ui.TextDisplay(f"### {area}\n-# {about}"), accessory=opens[page]))
         if page is Page.BOARD and missing:
-            children.append(_missing_permissions_warning(settings.channel_id, missing, catalog, icons, locale))
+            children.append(_missing_permissions_warning(config.settings.channel_id, missing, catalog, icons, locale))
     return ui.Container(*children, accent_color=accent)
 
 
@@ -260,6 +274,56 @@ def emojis_page(
     )
 
 
+def behaviour_page(
+    config: Config,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    edits: ui.Button,
+    deletions: ui.Button,
+    deleted_post: ui.TextSelect,
+    reactions: ui.TextSelect,
+    back: ui.Button,
+) -> ui.Container:
+    settings = config.settings
+    on_post_deleted, react_on_post = followed_behaviour(settings)
+    edits_hint = "on-hint" if settings.sync_edits else "off-hint"
+    deletions_hint = "on-hint" if settings.sync_deletes else "off-hint"
+    return ui.Container(
+        _area_header(Page.BEHAVIOUR, catalog, icons, locale),
+        ui.Separator(),
+        ui.Section(
+            _labelled_value(
+                catalog.text(locale, "starboard-sync-edits"),
+                f"-# {catalog.text(locale, f'starboard-sync-edits.{edits_hint}')}",
+            ),
+            accessory=edits,
+        ),
+        ui.Section(
+            _labelled_value(
+                catalog.text(locale, "starboard-sync-deletes"),
+                f"-# {catalog.text(locale, f'starboard-sync-deletes.{deletions_hint}')}",
+            ),
+            accessory=deletions,
+        ),
+        ui.Separator(divider=False),
+        _labelled_value(
+            catalog.text(locale, "starboard-on-post-deleted"),
+            f"-# {catalog.text(locale, f'{ON_POST_DELETED[on_post_deleted]}-hint')}",
+        ),
+        ui.Row(deleted_post),
+        _labelled_value(
+            catalog.text(locale, "starboard-react-on-post"),
+            f"-# {catalog.text(locale, f'{REACT_ON_POST[react_on_post]}-hint')}",
+        ),
+        ui.Row(reactions),
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
+    )
+
+
 def language_page(
     catalog: Catalog,
     icons: ApplicationEmojis,
@@ -278,6 +342,12 @@ def language_page(
         ui.Row(back),
         accent_color=accent,
     )
+
+
+def followed_behaviour(settings: Settings) -> tuple[OnPostDeleted.ValueType, ReactOnPost.ValueType]:
+    """What a post deleted by hand leads to and how the bot reacts on its posts, as the posts follow them: an unset
+    value as nothing and the first plus emoji."""
+    return settings.on_post_deleted or ON_POST_DELETED_NOTHING, settings.react_on_post or REACT_ON_POST_UPVOTE
 
 
 def typed_emojis(config: Config, kind: EmojiKind.ValueType, known: Mapping[int, hikari.CustomEmoji]) -> str:
