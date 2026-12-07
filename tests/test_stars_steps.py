@@ -856,3 +856,50 @@ async def test_a_post_whose_stars_cannot_count_is_not_posted_again(
     discord.rest.create_message.assert_not_awaited()
     discord.rest.fetch_reactions_for_emoji.assert_not_called()
     assert entries.confirmations == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ReportStarsResponse(action=ACTION_CREATE, claim_token=77),
+        ReportStarsResponse(action=ACTION_MOVE, claim_token=78, old_post=Post(channel_id=OLD_BOARD, message_id=POST)),
+    ],
+    ids=["create", "move"],
+)
+@pytest.mark.parametrize("sync_deletes", [True, False])
+async def test_an_original_deleted_while_it_is_reported_gets_no_new_post(
+    engine: Engine, starred: Discord, stars_hub: StarsHub, answer: ReportStarsResponse, sync_deletes: bool
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(sync_deletes=sync_deletes)
+    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.answers.append(answer)
+    fetch = starred.rest.fetch_message.side_effect
+
+    async def delete_once_reported(channel_id: int, message_id: int) -> hikari.Message:
+        if message_id == ORIGINAL and entries.reports:
+            starred.messages.pop(ORIGINAL, None)
+        return await fetch(channel_id, message_id)
+
+    starred.rest.fetch_message.side_effect = delete_once_reported
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    assert len(entries.reports) == 1
+    starred.rest.create_message.assert_not_awaited()
+    assert entries.confirmations == []
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=sync_deletes)]
+
+
+async def test_an_age_restricted_original_is_not_posted_again_on_a_board_that_is_not(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    starred.channels[CHANNEL] = channel(CHANNEL, nsfw=True)
+    entries.mark_answers.append(MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=80))
+
+    assert await engine.stars.run_step(POST_DELETED) is None
+
+    starred.rest.create_message.assert_not_awaited()
+    starred.rest.fetch_reactions_for_emoji.assert_not_called()
+    assert entries.confirmations == []

@@ -221,17 +221,24 @@ class StarsToPosts:
     async def act_on_answer(
         self, guild_id: int, answer: ReportStarsResponse, config: Config, original: hikari.Message, counts: Counts
     ) -> bool:
-        """Do what `ReportStars` answered; true when the message has to be counted again."""
+        """Do what `ReportStars` answered; true when the message has to be counted again.
+
+        Before a new post the original is read again; one that is gone by then is handled as deleted.
+        """
         match answer.action:
-            case Action.ACTION_CREATE:
-                return await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts)
-            case Action.ACTION_MOVE:
-                try:
-                    await self.delete_post(guild_id, answer.old_post)
-                except HubError as exc:
-                    # The hub hands an unconfirmed deletion out again through TakePostsToDelete.
-                    _LOGGER.warning("Moving the post of message %s of guild %s on: %s", original.id, guild_id, exc)
-                return await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts)
+            case Action.ACTION_CREATE | Action.ACTION_MOVE:
+                if answer.action == Action.ACTION_MOVE:
+                    try:
+                        await self.delete_post(guild_id, answer.old_post)
+                    except HubError as exc:
+                        # The hub hands an unconfirmed deletion out again through TakePostsToDelete.
+                        _LOGGER.warning("Moving the post of message %s of guild %s on: %s", original.id, guild_id, exc)
+                # A deletion routed while the report was not committed yet found no entry and was dropped.
+                current = await self._fetch_message_or_none(original.channel_id, original.id)
+                if current is None:
+                    await self.remove_entry(guild_id, original.id, config.settings.sync_deletes)
+                    return False
+                return await self.send_and_confirm_post(guild_id, answer.claim_token, config, current, counts)
             case Action.ACTION_UPDATE:
                 return await self.update_post(guild_id, answer.entry.post, config, original, counts)
             case Action.ACTION_DELETE:
