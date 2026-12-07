@@ -255,7 +255,7 @@ class StarsToPosts:
     async def send_and_confirm_post(
         self, guild_id: int, claim_token: int, config: Config, original: hikari.Message, counts: Counts
     ) -> bool:
-        """Send the post, react on it and confirm it with `ConfirmPost`; true when the hub's counts differ from it.
+        """Send the post, confirm it with `ConfirmPost` and react on it; true when the hub's counts differ from it.
 
         A post the hub does not keep is deleted again. One the hub could not be asked about stays.
         """
@@ -268,11 +268,6 @@ class StarsToPosts:
             post = await rest.create_message(
                 board, **ui.render(layout), user_mentions=False, role_mentions=False, mentions_everyone=False
             )
-            for emoji in post_reactions(config, original):
-                try:
-                    await rest.add_reaction(board, post.id, emoji)
-                except hikari.HTTPError as exc:
-                    _LOGGER.warning("Could not react with %s on post %s in channel %s: %s", emoji, post.id, board, exc)
 
         request = ConfirmPostRequest(
             guild_id=guild_id,
@@ -299,6 +294,11 @@ class StarsToPosts:
             await delete_post_message(self._bot, self._entries, guild_id, board, post.id)
             return False
         _LOGGER.info("Posted message %s of guild %s as %s", original.id, guild_id, post.id)
+        for emoji in post_reactions(config, original):
+            try:
+                await rest.add_reaction(board, post.id, emoji)
+            except hikari.HTTPError as exc:
+                _LOGGER.warning("Could not react with %s on post %s in channel %s: %s", emoji, post.id, board, exc)
         return Counts(upvotes=confirmed.upvotes, downvotes=confirmed.downvotes) != counts
 
     async def update_post(

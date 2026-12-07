@@ -307,10 +307,12 @@ async def test_a_post_the_hub_does_not_keep_is_deleted(engine: Engine, starred: 
 
     await engine.stars.count_report_and_act(EVENT)
 
-    sent = int(starred.rest.add_reaction.await_args_list[0].args[1])
-    starred.rest.delete_message.assert_awaited_once_with(BOARD, sent)
-    assert entries.deleted == [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=sent)]
+    (deleted,) = starred.rest.delete_message.await_args_list
+    channel_id, sent = deleted.args
+    assert int(channel_id) == BOARD
+    assert entries.deleted == [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=int(sent))]
     assert len(entries.reports) == 1
+    starred.rest.add_reaction.assert_not_awaited()
 
 
 async def test_counts_again_when_the_confirmed_counts_differ(
@@ -519,7 +521,7 @@ async def test_posts_to_one_board_channel_are_sent_one_at_a_time(
     # The avatar's alt text is the last text a post asks for.
     for message_id in (ORIGINAL, ORIGINAL + 1):
         starred.add(message(message_id))
-    first_sent, second_built, reacting = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    first_started, second_built, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
     send = starred.rest.create_message.side_effect
     order: list[str] = []
     asked: list[str] = []
@@ -531,26 +533,25 @@ async def test_posts_to_one_board_channel_are_sent_one_at_a_time(
         return engine.catalog.text(locale, key, **args)
 
     async def create_message(channel_id: int, **kwargs: Any) -> hikari.Message:
-        order.append("send")
-        first_sent.set()
-        return await send(channel_id, **kwargs)
-
-    async def add_reaction(*_: Any) -> None:
-        await reacting.wait()
-        order.append("reacted")
+        order.append("start")
+        if len(order) == 1:
+            first_started.set()
+            await release.wait()
+        message = await send(channel_id, **kwargs)
+        order.append("end")
+        return message
 
     engine.texts.text.side_effect = text
     starred.rest.create_message.side_effect = create_message
-    starred.rest.add_reaction.side_effect = add_reaction
     async with asyncio.timeout(2):
         first_step = asyncio.create_task(engine.stars.count_report_and_act(EVENT))
-        await first_sent.wait()
+        await first_started.wait()
         second_step = asyncio.create_task(engine.stars.count_report_and_act(second))
         await second_built.wait()
-        reacting.set()
+        release.set()
         await asyncio.gather(first_step, second_step)
 
-    assert order == ["send", "reacted", "send", "reacted"]
+    assert order == ["start", "end", "start", "end"]
     assert [int(reaction.args[1]) for reaction in starred.rest.add_reaction.await_args_list] == [9000, 9001]
 
 
