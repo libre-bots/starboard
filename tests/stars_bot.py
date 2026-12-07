@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, Mapping, Sequence
 from itertools import count
 from pathlib import Path
@@ -91,6 +92,8 @@ class Discord:
         self.me = create_autospec(hikari.OwnUser, instance=True)
         self.me.id = hikari.Snowflake(ME)
         bot.get_me.return_value = self.me
+        bot.shards = {0: create_autospec(hikari.api.GatewayShard, instance=True)}
+        bot.shard_count = 1
         self.messages: dict[int, dict[str, Any]] = {}
         self.reactors: dict[tuple[int, EmojiKey, hikari.ReactionType], list[dict[str, Any]]] = {}
         self.animated: set[int] = set()
@@ -241,6 +244,30 @@ class Post:
             return 1 + sum(counted(child) for child in nested)
 
         return 1 + counted(self.payload)
+
+
+class Clock:
+    """Stands in for asyncio.sleep: a sleep lasts until the test wakes it."""
+
+    def __init__(self) -> None:
+        self.sleepers: list[tuple[float, asyncio.Future[None]]] = []
+        self.asleep = asyncio.Condition()
+
+    async def sleep(self, seconds: float) -> None:
+        future = asyncio.get_running_loop().create_future()
+        async with self.asleep:
+            self.sleepers.append((seconds, future))
+            self.asleep.notify_all()
+        await future
+
+    async def wake(self, count: int = 1) -> list[float]:
+        """Wait until `count` sleeps have begun, end them, and return how long they were meant to last."""
+        async with asyncio.timeout(2), self.asleep:
+            await self.asleep.wait_for(lambda: len(self.sleepers) >= count)
+        woken, self.sleepers = self.sleepers[:count], self.sleepers[count:]
+        for _, future in woken:
+            future.set_result(None)
+        return [seconds for seconds, _ in woken]
 
 
 class Pauses:

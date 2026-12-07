@@ -1,9 +1,10 @@
-.PHONY: lint test assets
+.PHONY: lint test e2e assets
 
 BRAND_COMMIT := $(shell sed -n 's/^ARG BRAND_COMMIT=//p' Dockerfile)
 BRAND_URL := https://raw.githubusercontent.com/libre-bots/.github/$(BRAND_COMMIT)/brand
 SHARED_EMOJIS := back edit error language open reset success toggle_off toggle_on warning
 STARBOARD_EMOJIS := board counting emojis
+E2E_COMPOSE := docker compose --project-name starboard-e2e --file compose.e2e.yaml
 
 lint:
 	uv run --locked ruff check .
@@ -13,6 +14,11 @@ lint:
 
 test:
 	uv run --locked pytest
+
+e2e:
+	trap '$(E2E_COMPOSE) down --volumes' EXIT; \
+	$(E2E_COMPOSE) up --detach --wait && \
+	E2E_HUB_ADDRESS=127.0.0.1:55051 uv run --locked pytest e2e
 
 assets:
 	mkdir -p src/starboard/assets/emojis

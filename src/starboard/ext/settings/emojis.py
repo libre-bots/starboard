@@ -113,7 +113,7 @@ async def change_emojis(
         if not plus:
             return refusal(catalog, icons, locale, "starboard-emojis-plus-empty")
         if twice is not None:
-            return refusal(catalog, icons, locale, "starboard-emojis-twice", emoji=emoji_markup(twice))
+            return refusal(catalog, icons, locale, "starboard-emojis-twice", emoji=emoji_markup(twice, {}))
         if len(together) > _EMOJI_LIMIT:
             return refusal(catalog, icons, locale, "starboard-emojis-too-many", count=len(together))
         emojis = [

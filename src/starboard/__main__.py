@@ -75,7 +75,7 @@ def main(argv: list[str]) -> int:
     )
     entries = EntryServiceStub(hub.channel)
     stars = StarsToPosts(bot, config_cache, entries, languages, catalog, info.accent_color)
-    message_tasks = MessageTasks(stars.count_report_and_act)
+    message_tasks = MessageTasks(stars.run_step)
     registry = client.di.registry_for(lightbulb.di.Contexts.DEFAULT)
     registry.register_value(Config, config)
     registry.register_value(Catalog, catalog)
