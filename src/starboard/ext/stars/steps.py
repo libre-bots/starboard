@@ -298,7 +298,7 @@ class StarsToPosts:
             try:
                 await rest.add_reaction(board, post.id, emoji)
             except hikari.HTTPError as exc:
-                _LOGGER.warning("Could not react with %s on post %s in channel %s: %s", emoji, post.id, board, exc)
+                _LOGGER.warning("Could not react on post %s in channel %s: %s", post.id, board, exc)
         return Counts(upvotes=confirmed.upvotes, downvotes=confirmed.downvotes) != counts
 
     async def update_post(
