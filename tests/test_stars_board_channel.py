@@ -95,5 +95,8 @@ async def test_a_hub_failure_is_logged(board: Board, caplog: pytest.LogCaptureFi
         await board.delete_channel(BOARD)
 
     assert board.service.updates == [SWITCH_OFF]
-    assert f"Could not switch off and clear the board of guild {GUILD} after its channel {BOARD} was deleted" in caplog.text
+    assert (
+        f"Could not switch off and clear the board of guild {GUILD} after its channel {BOARD} was deleted"
+        in caplog.text
+    )
     assert grpc.StatusCode.UNAVAILABLE.name in caplog.text
