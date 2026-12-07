@@ -4,51 +4,31 @@ import asyncio
 import logging
 
 import pytest
+from stars_bot import Clock
 
-from starboard.ext.stars.tasks import MessageTasks, StarsChanged
+from starboard.ext.stars.tasks import Edited, MessageEvent, MessageTasks, OriginalDeleted, PostDeleted, StarsChanged
 
 A = StarsChanged(guild_id=1, channel_id=10, message_id=100)
 B = StarsChanged(guild_id=1, channel_id=10, message_id=101)
 C = StarsChanged(guild_id=2, channel_id=20, message_id=102)
-
-
-class Clock:
-    """Stands in for asyncio.sleep: a sleep lasts until the test wakes it."""
-
-    def __init__(self) -> None:
-        self.sleepers: list[tuple[float, asyncio.Future[None]]] = []
-        self.asleep = asyncio.Condition()
-
-    async def sleep(self, seconds: float) -> None:
-        future = asyncio.get_running_loop().create_future()
-        async with self.asleep:
-            self.sleepers.append((seconds, future))
-            self.asleep.notify_all()
-        await future
-
-    async def wake(self, count: int = 1) -> list[float]:
-        """Wait until `count` sleeps have begun, end them, and return how long they were meant to last."""
-        async with asyncio.timeout(2), self.asleep:
-            await self.asleep.wait_for(lambda: len(self.sleepers) >= count)
-        woken, self.sleepers = self.sleepers[:count], self.sleepers[count:]
-        for _, future in woken:
-            future.set_result(None)
-        return [seconds for seconds, _ in woken]
+A_EDITED = Edited(guild_id=1, channel_id=10, message_id=100)
+A_DELETED = OriginalDeleted(guild_id=1, channel_id=10, message_id=100)
+A_POST_DELETED = PostDeleted(guild_id=1, channel_id=10, message_id=100, post_id=600)
 
 
 class Steps:
     """A step that tells the test when it starts and finishes only when the test lets it go."""
 
     def __init__(self) -> None:
-        self.started: asyncio.Queue[StarsChanged] = asyncio.Queue()
-        self.finished: asyncio.Queue[StarsChanged] = asyncio.Queue()
+        self.started: asyncio.Queue[MessageEvent] = asyncio.Queue()
+        self.finished: asyncio.Queue[MessageEvent] = asyncio.Queue()
         self.go = asyncio.Semaphore(0)
         self.running = 0
         self.most_running = 0
         self.failing = False
-        self.follow_ups: dict[StarsChanged, StarsChanged] = {}
+        self.follow_ups: dict[MessageEvent, MessageEvent] = {}
 
-    async def step(self, event: StarsChanged) -> StarsChanged | None:
+    async def step(self, event: MessageEvent) -> MessageEvent | None:
         self.running += 1
         self.most_running = max(self.most_running, self.running)
         self.started.put_nowait(event)
@@ -61,11 +41,11 @@ class Steps:
         self.finished.put_nowait(event)
         return self.follow_ups.get(event)
 
-    async def next_started(self) -> StarsChanged:
+    async def next_started(self) -> MessageEvent:
         async with asyncio.timeout(2):
             return await self.started.get()
 
-    async def let_one_finish(self) -> StarsChanged:
+    async def let_one_finish(self) -> MessageEvent:
         self.go.release()
         async with asyncio.timeout(2):
             return await self.finished.get()
@@ -239,5 +219,71 @@ async def test_an_event_a_step_returns_goes_to_its_own_message(tasks: MessageTas
     assert len(tasks) == 1
     await clock.wake()
     assert await steps.next_started() == B
+    await steps.let_one_finish()
+    assert len(tasks) == 0
+
+
+async def test_edits_fold_into_one_edit(tasks: MessageTasks, clock: Clock, steps: Steps) -> None:
+    tasks.hand_over(A_EDITED)
+    tasks.hand_over(A_EDITED)
+
+    assert await clock.wake() == [1]
+    assert await steps.next_started() == A_EDITED
+    await steps.let_one_finish()
+    assert steps.started.empty()
+
+
+@pytest.mark.parametrize("events", [[A_EDITED, A, A_EDITED], [A, A_EDITED]], ids=["edit-first", "stars-first"])
+async def test_edits_and_stars_fold_into_stars_changed(
+    tasks: MessageTasks, clock: Clock, steps: Steps, events: list[MessageEvent]
+) -> None:
+    for event in events:
+        tasks.hand_over(event)
+
+    assert await clock.wake() == [1]
+    assert await steps.next_started() == A
+    await steps.let_one_finish()
+    assert steps.started.empty()
+    assert len(tasks) == 0
+
+
+@pytest.mark.parametrize("deletion", [A_DELETED, A_POST_DELETED], ids=["original", "post"])
+async def test_a_deletion_runs_without_waiting(
+    tasks: MessageTasks, clock: Clock, steps: Steps, deletion: MessageEvent
+) -> None:
+    tasks.hand_over(deletion)
+
+    assert await steps.next_started() == deletion
+    await steps.let_one_finish()
+    assert clock.sleepers == []
+    assert len(tasks) == 0
+
+
+async def test_a_deletion_waits_its_turn_behind_a_running_step(tasks: MessageTasks, clock: Clock, steps: Steps) -> None:
+    tasks.hand_over(A)
+    await clock.wake()
+    await steps.next_started()
+
+    tasks.hand_over(A_DELETED)
+    assert steps.started.empty()
+    await steps.let_one_finish()
+
+    assert await steps.next_started() == A_DELETED
+    await steps.let_one_finish()
+    assert clock.sleepers == []
+    assert steps.most_running == 1
+
+
+async def test_stars_do_not_fold_across_a_deletion(tasks: MessageTasks, clock: Clock, steps: Steps) -> None:
+    for event in (A, A_DELETED, A_EDITED):
+        tasks.hand_over(event)
+
+    assert await clock.wake() == [1]
+    assert await steps.next_started() == A
+    await steps.let_one_finish()
+    assert await steps.next_started() == A_DELETED
+    await steps.let_one_finish()
+    assert await clock.wake() == [1]
+    assert await steps.next_started() == A_EDITED
     await steps.let_one_finish()
     assert len(tasks) == 0

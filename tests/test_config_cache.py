@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, Callable
+from unittest.mock import patch
 
 import grpc
 import pytest
 from hub_fakes import FakeConfigService, WatchItem, serving
 from librebots.hub.v1.shards_pb2 import ShardSet
-from librebots.starboard.v1.starboard_pb2 import Config, Settings, WatchConfigResponse
+from librebots.starboard.v1.starboard_pb2 import Config, Settings, WatchConfigRequest, WatchConfigResponse
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 
 from starboard.config_cache import ConfigCache
@@ -102,3 +104,27 @@ async def test_reconnects_when_the_hub_ends_the_watch(watched: tuple[ConfigCache
     await next_stream(fake)
 
     assert len(fake.watched) == 2
+
+
+async def test_an_unexpected_failure_is_logged_and_the_watch_reconnects(caplog: pytest.LogCaptureFixture) -> None:
+    fake = FakeConfigService()
+    async with serving(fake) as hub:
+        stub = ConfigServiceStub(hub.channel)
+        failures = [RuntimeError("something unexpected")]
+        watch = stub.WatchConfig
+
+        def fail_once(request: WatchConfigRequest) -> object:
+            if failures:
+                raise failures.pop()
+            return watch(request)
+
+        cache = ConfigCache(stub, retry_after=0)
+        with patch.object(stub, "WatchConfig", side_effect=fail_once), caplog.at_level(logging.ERROR):
+            cache.start([0], 1)
+            await next_stream(fake)
+        await cache.close()
+
+    (record,) = [record for record in caplog.records if record.name == "starboard.config_cache"]
+    assert record.getMessage() == "The config watch failed unexpectedly; reconnecting in 0 seconds"
+    assert record.exc_info is not None
+    assert str(record.exc_info[1]) == "something unexpected"

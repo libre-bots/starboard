@@ -45,6 +45,8 @@ override-dependencies = ["hikari>=2.7.0"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+# The e2e tests use the stand-in Discord of the in-process tests.
+pythonpath = ["tests"]
 
 [tool.ruff]
 line-length = 120
@@ -59,7 +61,7 @@ required-imports = ["from __future__ import annotations"]
 [tool.pyright]
 pythonVersion = "3.15"
 typeCheckingMode = "strict"
-include = ["src/starboard", "tests"]
-extraPaths = ["src"]
+include = ["src/starboard", "tests", "e2e"]
+extraPaths = ["src", "tests"]
 venvPath = "."
 venv = ".venv"

@@ -18,7 +18,8 @@ class ConfigCache:
     """The starboard config of every guild on this process's shards, as the hub's `WatchConfig` sends it.
 
     `start` follows the watch until `close`. Until the first snapshot has arrived no guild has a config. When the
-    stream ends, the cache reconnects after `retry_after` seconds and replaces everything with the new snapshot.
+    stream ends or fails, the cache reconnects after `retry_after` seconds and replaces everything with the new
+    snapshot.
     """
 
     def __init__(self, configs: ConfigServiceStub, *, retry_after: float = 5) -> None:
@@ -69,4 +70,6 @@ class ConfigCache:
                     exc.details(),
                     self._retry_after,
                 )
+            except Exception:
+                _LOGGER.exception("The config watch failed unexpectedly; reconnecting in %g seconds", self._retry_after)
             await asyncio.sleep(self._retry_after)

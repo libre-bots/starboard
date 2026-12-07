@@ -134,6 +134,7 @@ starboard-emojis =
     .minus-hint = Zählen gegen eine Nachricht
     .none = keine
     .count = { $count } von 10 Emojis, plus und minus zusammen
+    .deleted = { $id } (gelöscht)
 starboard-emojis-not-an-emoji = { $piece } kann ich nicht zählen.
     .title = Kein Emoji, das ich zählen kann
     .hint = Nimm normale Emojis oder eigene Emojis dieses Servers.

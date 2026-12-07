@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 
 import msgspec
 
-__all__ = ["MessageTasks", "StarsChanged"]
+__all__ = ["Edited", "MessageEvent", "MessageTasks", "OriginalDeleted", "PostDeleted", "StarsChanged"]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,19 +20,49 @@ class StarsChanged(msgspec.Struct, frozen=True):
     message_id: int
 
 
+class Edited(msgspec.Struct, frozen=True):
+    """An original message was edited in a guild that syncs edits."""
+
+    guild_id: int
+    channel_id: int
+    message_id: int
+
+
+class OriginalDeleted(msgspec.Struct, frozen=True):
+    """An original message was deleted."""
+
+    guild_id: int
+    channel_id: int
+    message_id: int
+
+
+class PostDeleted(msgspec.Struct, frozen=True):
+    """The post `post_id` of the original `message_id` was deleted, by hand or with its channel."""
+
+    guild_id: int
+    channel_id: int
+    message_id: int
+    post_id: int
+    with_channel: bool = False
+
+
+type MessageEvent = StarsChanged | Edited | OriginalDeleted | PostDeleted
+
+
 class MessageTasks:
     """One task per message that has events to handle, so that the steps of a message never overlap.
 
-    The first event of a message starts its task and later ones queue behind it. The task waits `wait` seconds,
-    folds every "stars changed" of the message that arrived meanwhile into one, and runs `step` with it; an event
-    the step returns is handed over to its own message's task. A task ends when its queue is empty. At most `limit`
-    steps run at once; the other tasks wait with their events queued. `sleep` waits the seconds it is given,
+    The first event of a message starts its task and later ones queue behind it. Before "stars changed" and "edited"
+    the task waits `wait` seconds and folds every such event of the message that arrived meanwhile into one, "stars
+    changed" if any of them is; deletions run as soon as it is their turn. The task runs `step` with the event; an
+    event the step returns is handed over to its own message's task. A task ends when its queue is empty. At most
+    `limit` steps run at once; the other tasks wait with their events queued. `sleep` waits the seconds it is given,
     `asyncio.sleep` unless a test stands in for it.
     """
 
     def __init__(
         self,
-        step: Callable[[StarsChanged], Awaitable[StarsChanged | None]],
+        step: Callable[[MessageEvent], Awaitable[MessageEvent | None]],
         *,
         wait: float = 1,
         limit: int = 10,
@@ -42,7 +72,7 @@ class MessageTasks:
         self._wait = wait
         self._sleep = sleep
         self._working = asyncio.Semaphore(limit)
-        self._queues: dict[tuple[int, int], collections.deque[StarsChanged]] = {}
+        self._queues: dict[tuple[int, int], collections.deque[MessageEvent]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._closing = False
 
@@ -50,7 +80,7 @@ class MessageTasks:
         """The number of messages that have a task now."""
         return len(self._queues)
 
-    def hand_over(self, event: StarsChanged) -> None:
+    def hand_over(self, event: MessageEvent) -> None:
         """Queue `event` for its message's task, starting the task when the message has none.
 
         Once `close` has begun, the event is dropped.
@@ -81,7 +111,7 @@ class MessageTasks:
                 task.cancel()
             await asyncio.wait(unfinished)
 
-    def _queue_event(self, event: StarsChanged) -> None:
+    def _queue_event(self, event: MessageEvent) -> None:
         key = (event.guild_id, event.message_id)
         if (queue := self._queues.get(key)) is not None:
             queue.append(event)
@@ -95,11 +125,16 @@ class MessageTasks:
         queue = self._queues[key]
         try:
             while queue:
-                await self._sleep(self._wait)
+                if isinstance(queue[0], StarsChanged | Edited):
+                    await self._sleep(self._wait)
                 async with self._working:
                     event = queue.popleft()
-                    while queue and queue[0] == event:
-                        queue.popleft()
+                    if isinstance(event, StarsChanged | Edited):
+                        while queue and isinstance(queue[0], StarsChanged | Edited):
+                            if isinstance(queue.popleft(), StarsChanged):
+                                event = StarsChanged(
+                                    guild_id=event.guild_id, channel_id=event.channel_id, message_id=event.message_id
+                                )
                     try:
                         follow_up = await self._step(event)
                     except Exception:

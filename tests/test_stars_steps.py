@@ -6,18 +6,31 @@ from typing import Any
 
 import hikari
 import pytest
+from hub_fakes import FakeEntryService
 from librebots.starboard.v1.starboard_pb2 import (
     ACTION_CREATE,
     ACTION_DELETE,
     ACTION_MOVE,
+    ACTION_NONE,
     ACTION_UPDATE,
+    EMOJI_KIND_UP,
     JUMP_LINK_BUTTON,
+    ON_POST_DELETED_FREEZE,
+    ON_POST_DELETED_NOTHING,
+    ON_POST_DELETED_REPOST,
+    BoardEmoji,
     Config,
     ConfirmPostDeletedRequest,
     ConfirmPostRequest,
     ConfirmPostResponse,
+    Emoji,
     Entry,
+    GetEntryRequest,
+    MarkPostRemovedRequest,
+    MarkPostRemovedResponse,
+    OnPostDeleted,
     Post,
+    RemoveEntryRequest,
     ReportStarsRequest,
     ReportStarsResponse,
 )
@@ -38,12 +51,15 @@ from stars_bot import (
 )
 
 from starboard.ext.stars.steps import CONFIRM_PAUSE, CONFIRM_TRIES
-from starboard.ext.stars.tasks import StarsChanged
+from starboard.ext.stars.tasks import Edited, OriginalDeleted, PostDeleted, StarsChanged
 
 POST = 600
 OLD_BOARD = 220
 STAR = "⭐"
 EVENT = StarsChanged(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL)
+EDITED = Edited(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL)
+DELETED = OriginalDeleted(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL)
+POST_DELETED = PostDeleted(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL, post_id=POST)
 NO_PINGS = {"user_mentions": False, "role_mentions": False, "mentions_everyone": False}
 
 
@@ -160,8 +176,28 @@ async def test_an_original_that_is_gone_is_not_reported(engine: Engine, discord:
 
     await engine.stars.count_report_and_act(EVENT)
 
-    assert entries.lookups == []
     assert entries.reports == []
+    assert entries.removals == []
+
+
+@pytest.mark.parametrize("sync_deletes", [True, False])
+async def test_an_original_that_is_gone_with_an_entry_is_handled_as_deleted(
+    engine: Engine, discord: Discord, stars_hub: StarsHub, sync_deletes: bool
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(sync_deletes=sync_deletes)
+    entries.entries.append(entry_with_post())
+    discord.add(message(POST, BOARD, user(ME, "librestarboard", bot=True), ""))
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    assert entries.reports == []
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=sync_deletes)]
+    if sync_deletes:
+        discord.rest.delete_message.assert_awaited_once_with(BOARD, POST)
+        assert entries.deleted == [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=POST)]
+    else:
+        discord.rest.delete_message.assert_not_awaited()
 
 
 async def test_a_bots_message_counts_zero_while_bot_messages_are_filtered(
@@ -298,22 +334,53 @@ async def test_update_edits_the_post(engine: Engine, starred: Discord, stars_hub
     starred.rest.create_message.assert_not_awaited()
 
 
-async def test_a_post_that_is_gone_is_left_alone_when_updated(
+async def test_a_post_that_is_gone_when_updated_counts_as_deleted(
     engine: Engine, starred: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
 ) -> None:
     entries, _, _ = stars_hub
     entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
-    starred.rest.edit_message.side_effect = hikari.NotFoundError(
-        url="", headers={}, raw_body="", message="Unknown Message", code=10008
-    )
+    starred.rest.edit_message.side_effect = unknown("Message", 10008)
 
     with caplog.at_level(logging.INFO, logger="starboard.ext.stars.steps"):
-        await engine.stars.count_report_and_act(EVENT)
+        assert await engine.stars.count_report_and_act(EVENT) is None
 
-    assert f"Post {POST} in channel {BOARD} of guild {GUILD} is gone, so it was not updated" in caplog.text
+    assert f"Post {POST} in channel {BOARD} of guild {GUILD} is gone, so it counts as deleted" in caplog.text
+    assert entries.marks == [mark(ON_POST_DELETED_FREEZE)]
     starred.rest.delete_message.assert_not_awaited()
     starred.rest.create_message.assert_not_awaited()
-    assert entries.deleted == []
+
+
+async def test_a_post_that_went_with_its_channel_when_updated_counts_as_deleted_doing_nothing(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(on_post_deleted=ON_POST_DELETED_REPOST)
+    entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
+    starred.rest.edit_message.side_effect = unknown("Channel", 10003)
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    assert entries.marks == [mark(ON_POST_DELETED_NOTHING)]
+
+
+async def test_a_post_that_is_gone_when_updated_is_posted_again_on_a_claim(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(on_post_deleted=ON_POST_DELETED_REPOST)
+    entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
+    entries.mark_answers.append(MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=79))
+    entries.confirmed = ConfirmPostResponse(kept=True, upvotes=3)
+    starred.rest.edit_message.side_effect = unknown("Message", 10008)
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    assert entries.marks == [mark(ON_POST_DELETED_REPOST)]
+    ((board, post),) = starred.sent_posts()
+    assert board == BOARD
+    assert post.count_line.startswith(f"{STAR} **3** | ")
+    assert [confirmation.claim_token for confirmation in entries.confirmations] == [79]
+    assert len(entries.reports) == 1
 
 
 async def test_delete_deletes_the_old_post(engine: Engine, starred: Discord, stars_hub: StarsHub) -> None:
@@ -529,3 +596,350 @@ async def test_a_board_switched_off_or_moved_during_the_step_keeps_its_post_as_i
     await engine.stars.count_report_and_act(EVENT)
 
     starred.rest.edit_message.assert_not_awaited()
+
+
+def unknown(what: str, code: int) -> hikari.NotFoundError:
+    return hikari.NotFoundError(url="", headers={}, raw_body="", message=f"Unknown {what}", code=code)
+
+
+def mark(on_post_deleted: OnPostDeleted.ValueType, post_id: int = POST) -> MarkPostRemovedRequest:
+    return MarkPostRemovedRequest(guild_id=GUILD, message_id=post_id, on_post_deleted=on_post_deleted)
+
+
+async def test_an_edit_rebuilds_the_post_from_the_edited_original(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(entry_with_post())
+    starred.messages[ORIGINAL]["content"] = "Look at this, edited"
+    entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
+
+    assert await engine.stars.run_step(EDITED) is None
+
+    assert entries.reports == [report(3)]
+    ((board, post_id, post),) = starred.edited_posts()
+    assert (board, post_id) == (BOARD, POST)
+    assert any("Look at this, edited" in text for text in post.texts)
+
+
+async def test_an_edit_of_a_message_without_a_post_stops_after_asking_the_hub(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(Entry(guild_id=GUILD, message_id=ORIGINAL, channel_id=CHANNEL, author_id=AUTHOR))
+
+    await engine.stars.run_step(EDITED)
+    entries.entries.clear()
+    await engine.stars.run_step(EDITED)
+
+    assert entries.lookups == [GetEntryRequest(guild_id=GUILD, message_id=ORIGINAL)] * 2
+    starred.rest.fetch_message.assert_not_awaited()
+    assert entries.reports == []
+
+
+async def test_an_edit_is_left_alone_once_the_guild_stopped_syncing_edits(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(entry_with_post())
+    engine.configs[GUILD] = board_config(sync_edits=False)
+
+    await engine.stars.run_step(EDITED)
+
+    assert entries.lookups == []
+    assert entries.reports == []
+
+
+@pytest.mark.parametrize("sync_deletes", [True, False])
+async def test_a_deleted_original_removes_its_entry_and_deletes_the_post_the_hub_returns(
+    engine: Engine, discord: Discord, stars_hub: StarsHub, sync_deletes: bool
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(sync_deletes=sync_deletes)
+    entries.entries.append(entry_with_post())
+    discord.add(message(POST, BOARD, user(ME, "librestarboard", bot=True), ""))
+
+    assert await engine.stars.run_step(DELETED) is None
+
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=sync_deletes)]
+    assert entries.lookups == []
+    deleted = [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=POST)]
+    assert entries.deleted == (deleted if sync_deletes else [])
+    assert (POST in discord.messages) is not sync_deletes
+
+
+@pytest.mark.parametrize("settings", [{"enabled": False}, {"channel_id": 0}])
+async def test_a_deleted_original_removes_its_entry_while_the_board_is_off(
+    engine: Engine, discord: Discord, stars_hub: StarsHub, settings: dict[str, bool | int]
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(**settings)
+
+    await engine.stars.run_step(DELETED)
+
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=True)]
+
+
+async def test_a_deleted_original_in_a_guild_without_a_config_asks_nothing(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    del engine.configs[GUILD]
+
+    await engine.stars.run_step(DELETED)
+
+    assert entries.removals == []
+
+
+async def test_a_deleted_post_is_marked_removed_with_the_guilds_choice(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+
+    assert await engine.stars.run_step(POST_DELETED) is None
+
+    assert entries.marks == [mark(ON_POST_DELETED_FREEZE)]
+    discord.rest.fetch_message.assert_not_awaited()
+    discord.rest.create_message.assert_not_awaited()
+
+
+async def test_a_post_that_went_with_its_channel_is_marked_removed_doing_nothing(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+
+    await engine.stars.run_step(
+        PostDeleted(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL, post_id=POST, with_channel=True)
+    )
+
+    assert entries.marks == [mark(ON_POST_DELETED_NOTHING)]
+
+
+async def test_the_leftover_of_a_deleted_post_is_deleted(engine: Engine, discord: Discord, stars_hub: StarsHub) -> None:
+    entries, _, _ = stars_hub
+    discord.add(message(601, BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.mark_answers.append(
+        MarkPostRemovedResponse(action=ACTION_NONE, leftover=Post(channel_id=BOARD, message_id=601))
+    )
+
+    await engine.stars.run_step(POST_DELETED)
+
+    discord.rest.delete_message.assert_awaited_once_with(BOARD, 601)
+    assert entries.deleted == [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=601)]
+
+
+async def test_a_deleted_post_is_posted_again_and_confirmed_on_a_claim(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(on_post_deleted=ON_POST_DELETED_REPOST)
+    entries.mark_answers.append(MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=80))
+    entries.confirmed = ConfirmPostResponse(kept=True, upvotes=3)
+
+    assert await engine.stars.run_step(POST_DELETED) is None
+
+    assert entries.marks == [mark(ON_POST_DELETED_REPOST)]
+    ((board, post),) = starred.sent_posts()
+    assert board == BOARD
+    assert post.count_line.startswith(f"{STAR} **3** | ")
+    sent = max(starred.messages)
+    starred.rest.add_reaction.assert_awaited_once_with(BOARD, sent, STAR)
+    assert entries.confirmations == [
+        ConfirmPostRequest(
+            guild_id=GUILD, message_id=ORIGINAL, claim_token=80, post=Post(channel_id=BOARD, message_id=sent)
+        )
+    ]
+    assert entries.reports == []
+
+
+async def test_a_post_posted_again_with_other_counts_than_the_hubs_is_counted_again(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.mark_answers.append(MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=80))
+    entries.confirmed = ConfirmPostResponse(kept=True, upvotes=5)
+
+    assert await engine.stars.run_step(POST_DELETED) == EVENT
+
+
+async def test_a_post_whose_original_is_gone_is_not_posted_again(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.mark_answers.append(MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=80))
+
+    await engine.stars.run_step(POST_DELETED)
+
+    discord.rest.create_message.assert_not_awaited()
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=True)]
+
+
+@pytest.mark.parametrize("event", [DELETED, POST_DELETED], ids=["original", "post"])
+async def test_a_hub_failure_stops_a_deletion_step(
+    engine: Engine,
+    discord: Discord,
+    stars_hub: StarsHub,
+    caplog: pytest.LogCaptureFixture,
+    event: OriginalDeleted | PostDeleted,
+) -> None:
+    entries, _, _ = stars_hub
+    entries.broken = True
+
+    with caplog.at_level(logging.WARNING, logger="starboard.ext.stars.steps"):
+        assert await engine.stars.run_step(event) is None
+
+    assert f"Stopped handling a deletion for message {ORIGINAL} of guild {GUILD}: " in caplog.text
+
+
+async def test_a_regional_letter_counts_and_the_bot_reacts_with_it(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    config = board_config()
+    del config.emojis[:]
+    config.emojis.append(BoardEmoji(emoji=Emoji(unicode="🇦"), kind=EMOJI_KIND_UP))
+    engine.configs[GUILD] = config
+    discord.add(message())
+    discord.react(ORIGINAL, "🇦", *people(3))
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+
+    await engine.stars.run_step(EVENT)
+
+    assert entries.reports == [report(3)]
+    ((_, post),) = discord.sent_posts()
+    assert post.count_line.startswith("🇦 **3** | ")
+    discord.rest.add_reaction.assert_awaited_once_with(BOARD, max(discord.messages), hikari.UnicodeEmoji("🇦"))
+
+
+async def test_an_edit_of_a_post_is_left_alone(engine: Engine, discord: Discord, stars_hub: StarsHub) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(entry_with_post())
+
+    follow_up = await engine.stars.run_step(Edited(guild_id=GUILD, channel_id=BOARD, message_id=POST))
+
+    assert follow_up is None
+    discord.rest.fetch_message.assert_not_awaited()
+    assert entries.reports == []
+
+
+async def test_a_post_is_posted_again_when_its_leftovers_deletion_is_not_confirmed(
+    engine: Engine, starred: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
+) -> None:
+    entries, _, _ = stars_hub
+    entries.deletions_fail = True
+    starred.add(message(601, BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.mark_answers.append(
+        MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=80, leftover=Post(channel_id=BOARD, message_id=601))
+    )
+    entries.confirmed = ConfirmPostResponse(kept=True, upvotes=3)
+
+    with caplog.at_level(logging.WARNING, logger="starboard.ext.stars.steps"):
+        assert await engine.stars.run_step(POST_DELETED) is None
+
+    assert f"Reposting message {ORIGINAL} of guild {GUILD} on: ConfirmPostDeleted failed" in caplog.text
+    starred.rest.delete_message.assert_awaited_once_with(BOARD, 601)
+    ((board, _),) = starred.sent_posts()
+    assert board == BOARD
+    assert [confirmation.claim_token for confirmation in entries.confirmations] == [80]
+
+
+async def test_a_post_whose_stars_cannot_count_is_not_posted_again(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(filter_bots=True)
+    discord.add(message(author=user(AUTHOR, "helper", bot=True)))
+    discord.react(ORIGINAL, STAR, *people(3))
+    entries.mark_answers.append(MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=80))
+
+    assert await engine.stars.run_step(POST_DELETED) is None
+
+    discord.rest.create_message.assert_not_awaited()
+    discord.rest.fetch_reactions_for_emoji.assert_not_called()
+    assert entries.confirmations == []
+
+
+def delete_once_reported(discord: Discord, entries: FakeEntryService) -> None:
+    fetch = discord.rest.fetch_message.side_effect
+
+    async def fetch_until_reported(channel_id: int, message_id: int) -> hikari.Message:
+        if message_id == ORIGINAL and entries.reports:
+            discord.messages.pop(ORIGINAL, None)
+        return await fetch(channel_id, message_id)
+
+    discord.rest.fetch_message.side_effect = fetch_until_reported
+
+
+@pytest.mark.parametrize("sync_deletes", [True, False])
+async def test_an_original_deleted_while_it_is_reported_gets_no_first_post(
+    engine: Engine, starred: Discord, stars_hub: StarsHub, sync_deletes: bool
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(sync_deletes=sync_deletes)
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+    delete_once_reported(starred, entries)
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    assert len(entries.reports) == 1
+    starred.rest.create_message.assert_not_awaited()
+    assert entries.confirmations == []
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=sync_deletes)]
+
+
+MOVED = ReportStarsResponse(action=ACTION_MOVE, claim_token=78, old_post=Post(channel_id=OLD_BOARD, message_id=POST))
+
+
+async def test_a_post_moved_while_its_original_is_deleted_goes_with_sync_deletes_on(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.answers.append(MOVED)
+    delete_once_reported(starred, entries)
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    starred.rest.delete_message.assert_awaited_once_with(OLD_BOARD, POST)
+    starred.rest.create_message.assert_not_awaited()
+    assert entries.confirmations == []
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=True)]
+
+
+async def test_a_post_moved_while_its_original_is_deleted_stays_with_sync_deletes_off(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(sync_deletes=False)
+    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.answers.append(MOVED)
+    delete_once_reported(starred, entries)
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    starred.rest.delete_message.assert_awaited_once_with(OLD_BOARD, POST)
+    ((board, post),) = starred.sent_posts()
+    assert board == BOARD
+    assert post.count_line.startswith(f"{STAR} **3** | ")
+    sent = max(starred.messages)
+    assert entries.confirmations == [
+        ConfirmPostRequest(
+            guild_id=GUILD, message_id=ORIGINAL, claim_token=78, post=Post(channel_id=BOARD, message_id=sent)
+        )
+    ]
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=False)]
+    assert sent in starred.messages
+
+
+async def test_an_age_restricted_original_is_not_posted_again_on_a_board_that_is_not(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    starred.channels[CHANNEL] = channel(CHANNEL, nsfw=True)
+    entries.mark_answers.append(MarkPostRemovedResponse(action=ACTION_CREATE, claim_token=80))
+
+    assert await engine.stars.run_step(POST_DELETED) is None
+
+    starred.rest.create_message.assert_not_awaited()
+    starred.rest.fetch_reactions_for_emoji.assert_not_called()
+    assert entries.confirmations == []

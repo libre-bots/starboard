@@ -1,0 +1,28 @@
+# The hub the e2e tests run against (make e2e); its own project name and port keep it apart from compose.yaml.
+name: starboard-e2e
+
+services:
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: hub
+      POSTGRES_PASSWORD: hub
+      POSTGRES_DB: hub
+    tmpfs:
+      - /var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hub -d hub"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  hub:
+    image: ghcr.io/libre-bots/hub:0.4.0
+    environment:
+      DATABASE_URL: postgres://hub:hub@postgres:5432/hub?sslmode=disable
+      HUB_BOT_TOKENS: starboard=e21fba0ef9c63768735abd67541a7d6106942f22a5ca49d1e2b4aed637923caf
+    ports:
+      - 127.0.0.1:55051:50051
+    depends_on:
+      postgres:
+        condition: service_healthy

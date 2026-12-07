@@ -146,7 +146,7 @@ async def test_overview_shows_the_stored_values(bot: SettingsBot, hub: FakeHub) 
         OVERVIEW_HEADER,
         f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
         f"### {COUNTING_ICON} Counting\n5 needed · removed at 1",
-        f"### {EMOJIS_ICON} Emojis\nPlus ⭐ <:e:400> · Minus 👎",
+        f"### {EMOJIS_ICON} Emojis\nPlus ⭐ <:party:400> · Minus 👎",
         f"### {LANGUAGE_ICON} Language\n🇩🇪 Deutsch",
     ]
 
@@ -567,7 +567,7 @@ async def test_emojis_modal_shows_the_stored_emojis(bot: SettingsBot, hub: FakeH
         "Plus (count for a message)",
         "Minus (count against a message)",
     ]
-    assert [field.get("value", "") for field in modal.fields] == ["⭐ <:e:400>", "👎 😐"]
+    assert [field.get("value", "") for field in modal.fields] == ["⭐ <:party:400>", "👎 😐"]
     assert [field["max_length"] for field in modal.fields] == [600, 600]
 
 
@@ -582,7 +582,7 @@ async def test_emojis_modal_writes_both_lists(bot: SettingsBot, hub: FakeHub, mi
     assert configs.emojis == [SetEmojisRequest(guild_id=GUILD, emojis=[up("⭐"), up(PARTY), up("👍")])]
     assert redrawn(submitted).texts == [
         EMOJIS_HEADER,
-        "### Plus\n-# Count for a message\n> # ⭐ <:e:400> 👍",
+        "### Plus\n-# Count for a message\n> # ⭐ <:party:400> 👍",
         "### Minus\n-# Count against a message\n> *none*",
         "-# 3 of 10 emojis, plus and minus together",
     ]
@@ -772,3 +772,21 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
     assert counting.rows == [["Zurück zur Übersicht"]]
     assert modal.title == "Zahlen ändern"
     assert [field["label"] for field in modal.fields] == ["Nötige Reaktionen", "Post entfernt bei"]
+
+
+async def test_overview_names_deleted_emojis_by_id(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, Settings(guild_id=GUILD, required=3), up(402), up("⭐"), down("👎"))
+
+    screen = await bot.command("overview")
+
+    assert screen.texts[3] == f"### {EMOJIS_ICON} Emojis\nPlus ⭐ `402` (deleted) · Minus 👎"
+
+
+async def test_emojis_modal_keeps_a_deleted_emoji_as_its_id(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, Settings(guild_id=GUILD, required=3), up("⭐"), up(402))
+
+    modal = Modal(await bot.click(await bot.command("emojis"), "Plus"))
+
+    assert modal.fields[0]["value"] == "⭐ <:e:402>"

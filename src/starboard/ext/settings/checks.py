@@ -27,6 +27,8 @@ _FULLY_QUALIFIED = {
     for form, data in emoji.EMOJI_DATA.items()
     if data["status"] == emoji.STATUS["fully_qualified"]
 }
+# A single letter such as 🇦 is no emoji on its own, but Discord takes it as a reaction.
+_REGIONAL_LETTERS = range(0x1F1E6, 0x1F200)
 
 
 async def missing_board_permissions(
@@ -83,7 +85,12 @@ async def parse_emojis(text: str, guild_id: hikari.Snowflake, rest: hikari.api.R
             emoji.analyze(piece[0], non_emoji=True), key=lambda token: isinstance(token.value, str)
         ):
             if is_text:
-                return "".join(token.chars for token in tokens)
+                text = "".join(token.chars for token in tokens)
+                letters = text.replace("\ufe0f", "")
+                if not letters or any(ord(letter) not in _REGIONAL_LETTERS for letter in letters):
+                    return text
+                emojis.extend(Emoji(unicode=letter) for letter in letters)
+                continue
             for token in tokens:
                 unicode = _FULLY_QUALIFIED.get(token.chars.replace("\ufe0f", ""))
                 if unicode is None:

@@ -11,13 +11,19 @@ only when own reactions count. The post follows the count, and leaves the board 
 for that. Each message's reactions are read about a second after the first new one, so a burst of reactions costs one
 count; the bot then reports the counts to the hub, which decides whether to post, update, move or delete the post.
 
+Posts keep up with their originals: an edit rebuilds the post while the server syncs edits, deleting the original
+deletes its post while it syncs deletions, and a post deleted by hand is left off the board, posted again or frozen,
+as the server chose. Deleting the board channel switches the board off and clears its channel until a new one is chosen. Once a minute the
+bot deletes the posts the hub still lists for deletion, such as those of a person who had their data deleted.
+
 Members who may manage a server change the starboard with `/settings`:
 
 - `/settings overview`: the settings panel, opened on its overview of every area
 - `/settings board`: the board channel, and whether the board is on
 - `/settings counting`: how many reactions bring a message to the board and take it off again, whether the
   author's own reactions count, and whether messages from bots can come to the board
-- `/settings emojis`: the emojis that count for (`plus`) and against (`minus`) a message, at most 10 together
+- `/settings emojis`: the emojis that count for (`plus`) and against (`minus`) a message, at most 10 together;
+  single letters such as 🇦 count too
 - `/settings language`: the language the bot writes in on the server, also in its posts
 - `/settings reset`: switches the starboard off and deletes its settings
 
@@ -30,7 +36,8 @@ The bot's status changes every minute. After kit's server count and version it s
 starboards, how many stars they have together and how many servers have a starboard switched on, each from the hub and
 left out while it is 0, between lines such as "Watching the stars align 🌟" and "Competing in the hall of fame 💫".
 
-The bot connects with the intents for servers, server messages, reactions in servers and message content. Message
+The bot connects with the intents for servers, server emojis, server messages, reactions in servers and message
+content. Message
 content is privileged: switch on "Message Content Intent" for the bot in the Discord developer portal, or Discord
 refuses the bot's connection. In the board channel the bot needs View Channel, Send Messages, Read Message History,
 Add Reactions and Attach Files; `/settings board` names the ones it misses. Where people star messages it needs View
@@ -71,6 +78,8 @@ mise install
 
 - `make lint`: ruff, pyright and actionlint
 - `make test`: the tests
+- `make e2e`: starts the released hub with Postgres from `compose.e2e.yaml` (project `starboard-e2e`, port 55051),
+  runs the tests in `e2e/` that drive the bot's hub calls against it, and removes it again
 - `make assets`: downloads the bot's avatar, banner and emojis from the `.github` repository into
   `src/starboard/assets/`, which `python -m starboard.setup` needs outside Docker. The image downloads them when it is
   built, at the commit named by `BRAND_COMMIT` in the `Dockerfile`.
