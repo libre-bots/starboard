@@ -66,14 +66,15 @@ async def hand_edit_to_its_message(
     configs: ConfigCache = lightbulb.di.INJECTED,
     tasks: MessageTasks = lightbulb.di.INJECTED,
 ) -> None:
-    """Hand an edit outside the board channel to the task of the edited message, when its guild syncs edits.
+    """Hand an edit to the task of the edited message, when its guild syncs edits on an enabled board.
 
-    Edits of the bot's own messages are dropped; whether the message has a post, the step asks the hub.
+    Edits of the bot's own messages, its posts among them, are dropped; whether the message is an original with a
+    post, the step asks the hub.
     """
     config = configs.get(event.guild_id)
     if config is None or not config.settings.enabled or not config.settings.channel_id:
         return
-    if not config.settings.sync_edits or event.channel_id == config.settings.channel_id:
+    if not config.settings.sync_edits:
         return
     me, author = bot.get_me(), event.message.author
     if me is not None and author is not hikari.UNDEFINED and author.id == me.id:
@@ -87,23 +88,23 @@ async def hand_deletion_to_its_message(
     entries: EntryServiceStub = lightbulb.di.INJECTED,
     tasks: MessageTasks = lightbulb.di.INJECTED,
 ) -> None:
-    """Hand each deleted message to the task of its original, in a guild with a starboard config.
+    """Hand each deleted message that has an entry to the task of its original, in a guild with a starboard config.
 
-    Outside the board channel a deleted message is an original. In it, `GetEntry` finds the original of a deleted
-    post; other messages there are dropped.
+    `GetEntry` decides: the original of an entry is "original deleted", its post or count message "post deleted".
+    Messages without an entry are dropped.
     """
-    config = configs.get(event.guild_id)
-    if config is None:
+    if configs.get(event.guild_id) is None:
         return
     deleted = event.message_ids if isinstance(event, hikari.GuildBulkMessageDeleteEvent) else [event.message_id]
     for message_id in sorted(deleted):
-        if event.channel_id != config.settings.channel_id:
-            tasks.hand_over(
-                OriginalDeleted(guild_id=event.guild_id, channel_id=event.channel_id, message_id=message_id)
-            )
-            continue
         entry = await _find_entry(entries, event.guild_id, message_id, "the deletion of")
-        if entry is not None and message_id in (entry.post.message_id, entry.post.count_message_id):
+        if entry is None:
+            continue
+        if entry.message_id == message_id:
+            tasks.hand_over(
+                OriginalDeleted(guild_id=event.guild_id, channel_id=entry.channel_id, message_id=message_id)
+            )
+        elif message_id in (entry.post.message_id, entry.post.count_message_id):
             tasks.hand_over(
                 PostDeleted(
                     guild_id=event.guild_id,
@@ -119,6 +120,6 @@ async def _find_entry(entries: EntryServiceStub, guild_id: int, message_id: int,
     try:
         found = await call_hub("GetEntry", entries.GetEntry(request, timeout=_HUB_TIMEOUT))
     except HubError as exc:
-        _LOGGER.warning("Dropped %s message %s in the board channel of guild %s: %s", what, message_id, guild_id, exc)
+        _LOGGER.warning("Dropped %s message %s of guild %s: %s", what, message_id, guild_id, exc)
         return None
     return found.entry if found.HasField("entry") else None

@@ -100,9 +100,9 @@ class StarsToPosts:
 
         Runs again when `ConfirmPost` returns other counts than the new post shows. Stops without a report when the
         guild has no enabled board, when a message without an entry cannot reach the required count, and for an edit
-        when the guild does not sync edits or the message has no post. An original that cannot be read is handled as
-        deleted. Logs what Discord or the hub refused and stops. Returns the event of the original when the message
-        turns out to be a post in a former board channel, whose stars count for its original.
+        when the guild does not sync edits or the message is not an original with a post. An original that cannot be
+        read is handled as deleted. Logs what Discord or the hub refused and stops. Returns the event of the original
+        when the message turns out to be a post in a former board channel, whose stars count for its original.
         """
         guild_id, rest = event.guild_id, self._bot.rest
         try:
@@ -119,10 +119,12 @@ class StarsToPosts:
                     ),
                 )
                 entry = found.entry if found.HasField("entry") else None
+                if isinstance(event, Edited) and (
+                    entry is None or entry.message_id != event.message_id or not entry.HasField("post")
+                ):
+                    return None
                 if entry is not None and entry.message_id != event.message_id:
                     return StarsChanged(guild_id=guild_id, channel_id=entry.channel_id, message_id=entry.message_id)
-                if isinstance(event, Edited) and (entry is None or not entry.HasField("post")):
-                    return None
                 original = await self._fetch_message_or_none(event.channel_id, event.message_id)
                 if original is None:
                     if entry is not None:
@@ -181,8 +183,9 @@ class StarsToPosts:
     async def mark_post_removed(self, event: PostDeleted) -> StarsChanged | None:
         """Tell the hub with `MarkPostRemoved` that the post is gone, and post again when it answers with a claim.
 
-        The guild's "on post deleted" applies, but "nothing" for a post that went with its channel. Returns the event
-        of the original when the counts the hub confirms differ from those of the new post.
+        The guild's "on post deleted" applies, but "nothing" for a post that went with its channel. An original whose
+        stars cannot count is not posted again. Returns the event of the original when the counts the hub confirms
+        differ from those of the new post.
         """
         guild_id = event.guild_id
         config = self._configs.get(guild_id)
@@ -193,12 +196,22 @@ class StarsToPosts:
         answer = await call_hub("MarkPostRemoved", self._entries.MarkPostRemoved(request, timeout=_HUB_TIMEOUT))
         _LOGGER.info("Post %s of message %s in guild %s was deleted", event.post_id, event.message_id, guild_id)
         if answer.HasField("leftover"):
-            await self.delete_post(guild_id, answer.leftover)
+            try:
+                await self.delete_post(guild_id, answer.leftover)
+            except HubError as exc:
+                # The hub hands an unconfirmed deletion out again through TakePostsToDelete.
+                _LOGGER.warning("Reposting message %s of guild %s on: %s", event.message_id, guild_id, exc)
         if answer.action != Action.ACTION_CREATE or config is None:
             return None
         original = await self._fetch_message_or_none(event.channel_id, event.message_id)
         if original is None:
             await self.remove_entry(guild_id, event.message_id, config.settings.sync_deletes)
+            return None
+        if not await stars_can_count(self._bot, config.settings, original):
+            # The claim lapses unused, and the next report of the message counts it as zero.
+            _LOGGER.info(
+                "Left message %s of guild %s off the board, because its stars cannot count", original.id, guild_id
+            )
             return None
         counts = await count_stars(self._bot.rest, config, original, None)
         if await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts):

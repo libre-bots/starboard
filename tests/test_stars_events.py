@@ -254,7 +254,7 @@ async def test_a_reaction_in_the_board_channel_is_dropped_when_the_hub_fails(
 
     with caplog.at_level(logging.WARNING, logger="starboard.ext.stars.events"):
         assert await routing.hand(added(discord, BOARD, POST)) == []
-    assert f"Dropped a reaction on message {POST} in the board channel of guild {GUILD}" in caplog.text
+    assert f"Dropped a reaction on message {POST} of guild {GUILD}" in caplog.text
 
 
 async def test_reactions_cleared_go_to_their_message(routing: Routing, discord: Discord, stars_hub: StarsHub) -> None:
@@ -326,47 +326,85 @@ async def test_an_edit_in_a_guild_without_a_config_is_dropped(
     assert await routing.hand_edit(edited(discord)) == []
 
 
-async def test_edits_in_the_board_channel_and_of_the_bots_own_messages_are_dropped(
+async def test_edits_of_the_bots_own_messages_are_dropped(
     routing: Routing, discord: Discord, stars_hub: StarsHub
 ) -> None:
     entries, _, _ = stars_hub
 
     assert await routing.hand_edit(edited(discord, BOARD, POST, author_id=ME)) == []
-    assert await routing.hand_edit(edited(discord, BOARD, POST)) == []
     assert await routing.hand_edit(edited(discord, author_id=ME)) == []
     assert entries.lookups == []
 
 
-async def test_a_deleted_message_goes_to_its_task_as_an_original(
+async def test_an_edit_in_the_board_channel_goes_to_its_message(routing: Routing, discord: Discord) -> None:
+    assert await routing.hand_edit(edited(discord, BOARD, 501)) == [
+        Edited(guild_id=GUILD, channel_id=BOARD, message_id=501)
+    ]
+
+
+async def test_a_deleted_original_goes_to_its_task(routing: Routing, discord: Discord, stars_hub: StarsHub) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(WITH_POST)
+
+    assert await routing.hand_deletion(deleted(discord)) == [DELETED]
+    assert entries.lookups == [GetEntryRequest(guild_id=GUILD, message_id=ORIGINAL)]
+
+
+async def test_an_original_deleted_in_the_board_channel_goes_to_its_task_as_an_original(
+    routing: Routing, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(Entry(guild_id=GUILD, message_id=501, channel_id=BOARD))
+
+    assert await routing.hand_deletion(deleted(discord, BOARD, 501)) == [
+        OriginalDeleted(guild_id=GUILD, channel_id=BOARD, message_id=501)
+    ]
+
+
+async def test_each_message_of_a_bulk_delete_goes_to_its_task(
+    routing: Routing, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(WITH_POST)
+    entries.entries.append(Entry(guild_id=GUILD, message_id=501, channel_id=CHANNEL))
+
+    handed = await routing.hand_deletion(bulk_deleted(discord, CHANNEL, ORIGINAL, 501, 502))
+
+    assert handed == [DELETED, OriginalDeleted(guild_id=GUILD, channel_id=CHANNEL, message_id=501)]
+    assert [lookup.message_id for lookup in entries.lookups] == [ORIGINAL, 501, 502]
+
+
+async def test_a_deleted_message_without_an_entry_is_dropped(
     routing: Routing, discord: Discord, stars_hub: StarsHub
 ) -> None:
     entries, _, _ = stars_hub
 
-    assert await routing.hand_deletion(deleted(discord)) == [DELETED]
-    assert entries.lookups == []
-
-
-async def test_each_message_of_a_bulk_delete_goes_to_its_task(routing: Routing, discord: Discord) -> None:
-    handed = await routing.hand_deletion(bulk_deleted(discord, CHANNEL, ORIGINAL, 501))
-
-    assert handed == [DELETED, OriginalDeleted(guild_id=GUILD, channel_id=CHANNEL, message_id=501)]
+    assert await routing.hand_deletion(deleted(discord)) == []
+    assert await routing.hand_deletion(deleted(discord, BOARD, 601)) == []
+    assert len(entries.lookups) == 2
 
 
 @pytest.mark.parametrize("settings", [{"enabled": False}, {"channel_id": 0}])
 async def test_a_deleted_original_counts_while_the_board_is_off(
-    routing: Routing, engine: Engine, discord: Discord, settings: dict[str, object]
+    routing: Routing, engine: Engine, discord: Discord, stars_hub: StarsHub, settings: dict[str, object]
 ) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(WITH_POST)
     engine.configs[GUILD] = board_config(**settings)
 
     assert await routing.hand_deletion(deleted(discord)) == [DELETED]
 
 
-async def test_a_deletion_in_a_guild_without_a_config_is_dropped(
-    routing: Routing, engine: Engine, discord: Discord
+async def test_a_deletion_in_a_guild_without_a_config_is_dropped_without_asking_the_hub(
+    routing: Routing, engine: Engine, discord: Discord, stars_hub: StarsHub
 ) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(WITH_POST)
     del engine.configs[GUILD]
 
     assert await routing.hand_deletion(deleted(discord)) == []
+    assert await routing.hand_deletion(bulk_deleted(discord, BOARD, POST)) == []
+    assert entries.lookups == []
 
 
 async def test_a_deleted_post_goes_to_its_original(routing: Routing, discord: Discord, stars_hub: StarsHub) -> None:
@@ -378,6 +416,16 @@ async def test_a_deleted_post_goes_to_its_original(routing: Routing, discord: Di
     assert entries.lookups == [
         GetEntryRequest(guild_id=GUILD, message_id=message_id) for message_id in (POST, POST, 601)
     ]
+
+
+async def test_a_deleted_post_in_a_former_board_channel_goes_to_its_original(
+    routing: Routing, engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    entries.entries.append(WITH_POST)
+    engine.configs[GUILD] = board_config(channel_id=220)
+
+    assert await routing.hand_deletion(deleted(discord, BOARD, POST)) == [POST_DELETED]
 
 
 async def test_a_deleted_count_message_goes_to_its_original(
@@ -392,17 +440,7 @@ async def test_a_deleted_count_message_goes_to_its_original(
     ]
 
 
-async def test_another_message_deleted_in_the_board_channel_is_dropped(
-    routing: Routing, discord: Discord, stars_hub: StarsHub
-) -> None:
-    entries, _, _ = stars_hub
-    entries.entries.append(Entry(guild_id=GUILD, message_id=POST, channel_id=BOARD))
-
-    assert await routing.hand_deletion(deleted(discord, BOARD, 601)) == []
-    assert await routing.hand_deletion(deleted(discord, BOARD, POST)) == []
-
-
-async def test_a_deletion_in_the_board_channel_is_dropped_when_the_hub_fails(
+async def test_a_deletion_is_dropped_when_the_hub_fails(
     routing: Routing, discord: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
 ) -> None:
     entries, _, _ = stars_hub
@@ -410,10 +448,13 @@ async def test_a_deletion_in_the_board_channel_is_dropped_when_the_hub_fails(
 
     with caplog.at_level(logging.WARNING, logger="starboard.ext.stars.events"):
         assert await routing.hand_deletion(deleted(discord, BOARD, POST)) == []
-    assert f"Dropped the deletion of message {POST} in the board channel of guild {GUILD}" in caplog.text
+    assert f"Dropped the deletion of message {POST} of guild {GUILD}" in caplog.text
 
 
-async def test_the_extension_hands_reactions_over_through_its_listeners(engine: Engine, discord: Discord) -> None:
+async def test_the_extension_hands_reactions_over_through_its_listeners(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    stars_hub[0].entries.append(WITH_POST)
     app: hikari.GatewayBot = discord.bot
     events = hikari.impl.EventManagerImpl(discord.entities, hikari.impl.EventFactoryImpl(app), INTENTS)
     discord.bot.event_manager = events
