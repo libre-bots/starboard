@@ -11,6 +11,8 @@ from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
     Config,
+    JumpLink,
+    NameStyle,
     OnPostDeleted,
     ReactOnPost,
     Settings,
@@ -21,7 +23,10 @@ from risa import ui
 from starboard.ext.settings.checks import TYPED_EMOJIS_LIMIT, missing_board_permissions
 from starboard.ext.settings.hub_calls import get_config, set_language, update_settings
 from starboard.ext.settings.pages import (
+    JUMP_LINKS,
+    NAME_STYLES,
     ON_POST_DELETED,
+    POST_LIMITS,
     REACT_ON_POST,
     Page,
     behaviour_page,
@@ -29,17 +34,20 @@ from starboard.ext.settings.pages import (
     counting_page,
     emojis_page,
     followed_behaviour,
+    followed_look,
     language_page,
     overview_page,
     permissions_refusal,
+    post_page,
     refusal,
     typed_emojis,
 )
 
-__all__ = ["COUNTING_MODAL", "EMOJIS_MODAL", "MINUS", "PLUS", "REMOVE_AT", "REQUIRED", "Panel"]
+__all__ = ["COUNTING_MODAL", "EMOJIS_MODAL", "LIMITS_MODAL", "MINUS", "PLUS", "REMOVE_AT", "REQUIRED", "Panel"]
 
 COUNTING_MODAL = "starboard-counting"
 EMOJIS_MODAL = "starboard-emojis"
+LIMITS_MODAL = "starboard-limits"
 REQUIRED = "required"
 REMOVE_AT = "remove-at"
 PLUS = "plus"
@@ -202,6 +210,58 @@ class Panel(risa.View):
                 )
                 return behaviour_page(
                     config, catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back
+                )
+            case Page.POST:
+                name_style, jump_link = followed_look(settings)
+                name_styles = ui.TextSelect(
+                    self.choose_name_style,
+                    *(
+                        ui.SelectOption(
+                            catalog.text(locale, key),
+                            NameStyle.Name(value),
+                            description=catalog.text(locale, f"{key}-hint"),
+                            default=value == name_style,
+                        )
+                        for value, key in NAME_STYLES.items()
+                    ),
+                    placeholder=catalog.text(locale, "starboard-panel.name-style"),
+                )
+                jump_links = ui.TextSelect(
+                    self.choose_jump_link,
+                    *(
+                        ui.SelectOption(
+                            catalog.text(locale, key),
+                            JumpLink.Name(value),
+                            description=catalog.text(locale, f"{key}-hint"),
+                            default=value == jump_link,
+                        )
+                        for value, key in JUMP_LINKS.items()
+                    ),
+                    placeholder=catalog.text(locale, "starboard-panel.jump-link"),
+                )
+                mention = _switch_button(self.mention_the_author, settings.mention_author, catalog, icons, locale)
+                avatar = _switch_button(self.show_the_avatar, settings.show_avatar, catalog, icons, locale)
+                reply = _switch_button(self.show_the_reply, settings.show_reply, catalog, icons, locale)
+                links_as_text = _switch_button(self.keep_links_as_text, settings.links_as_text, catalog, icons, locale)
+                limits = ui.Button(
+                    self.open_limits_modal,
+                    label=catalog.text(locale, "starboard-panel.limits"),
+                    emoji=icons.emoji("edit"),
+                )
+                return post_page(
+                    config,
+                    catalog,
+                    icons,
+                    locale,
+                    accent,
+                    name_styles,
+                    mention,
+                    avatar,
+                    reply,
+                    jump_links,
+                    links_as_text,
+                    limits,
+                    back,
                 )
             case Page.LANGUAGE:
                 named = sorted(
@@ -405,6 +465,103 @@ class Panel(risa.View):
         changed = Settings(guild_id=self.guild_id, react_on_post=ReactOnPost.Value(ctx.values[0]))
         self.config = await update_settings(configs, reporter, bot, changed, ["react_on_post"])
         await ctx.rerender()
+
+    @risa.handler
+    async def choose_name_style(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, name_style=NameStyle.Value(ctx.values[0]))
+        self.config = await update_settings(configs, reporter, bot, changed, ["name_style"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def mention_the_author(
+        self,
+        ctx: risa.ComponentContext,
+        mentioned: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, mention_author=mentioned)
+        self.config = await update_settings(configs, reporter, bot, changed, ["mention_author"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def show_the_avatar(
+        self,
+        ctx: risa.ComponentContext,
+        shown: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, show_avatar=shown)
+        self.config = await update_settings(configs, reporter, bot, changed, ["show_avatar"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def show_the_reply(
+        self,
+        ctx: risa.ComponentContext,
+        shown: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, show_reply=shown)
+        self.config = await update_settings(configs, reporter, bot, changed, ["show_reply"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def choose_jump_link(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, jump_link=JumpLink.Value(ctx.values[0]))
+        self.config = await update_settings(configs, reporter, bot, changed, ["jump_link"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def keep_links_as_text(
+        self,
+        ctx: risa.ComponentContext,
+        kept: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, links_as_text=kept)
+        self.config = await update_settings(configs, reporter, bot, changed, ["links_as_text"])
+        await ctx.rerender()
+
+    @risa.handler(defer=risa.AutoDefer.OFF)
+    async def open_limits_modal(self, ctx: risa.ComponentContext, catalog: Catalog = risa.INJECTED) -> None:
+        settings, locale = self.config.settings, self.locale
+        stored = {name: str(getattr(settings, name)) for name in POST_LIMITS}
+        fields = [
+            hikari.impl.ModalActionRowBuilder().add_text_input(
+                name,
+                catalog.text(locale, key),
+                # Digits only, as the field takes them; the catalog would group 4000 as 4,000.
+                placeholder=catalog.text(
+                    locale, "starboard-post-modal.range", lowest=str(lowest), highest=str(highest)
+                ),
+                value=stored[name],
+                max_length=len(str(highest)),
+            )
+            for name, (lowest, highest, key) in POST_LIMITS.items()
+        ]
+        title = catalog.text(locale, "starboard-post-modal.title")
+        custom_id = _modal_id(LIMITS_MODAL, *stored.values())
+        await ctx.interaction.create_modal_response(title, custom_id, components=fields)
 
     @risa.handler
     async def choose_language(

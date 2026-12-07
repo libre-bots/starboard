@@ -1,0 +1,492 @@
+from __future__ import annotations
+
+from unittest.mock import NonCallableMagicMock
+
+import hikari
+import pytest
+from google.protobuf.field_mask_pb2 import FieldMask
+from librebots.starboard.v1.starboard_pb2 import (
+    JUMP_LINK_BUTTON,
+    JUMP_LINK_LINK,
+    JUMP_LINK_MENTION,
+    NAME_STYLE_DISPLAY_NAME,
+    NAME_STYLE_NICKNAME,
+    NAME_STYLE_USERNAME,
+    Config,
+    JumpLink,
+    NameStyle,
+    Settings,
+    UpdateSettingsRequest,
+)
+from settings_bot import (
+    BUTTON_ICONS,
+    ERROR_ICON,
+    GUILD,
+    OFF_SWITCH,
+    ON_SWITCH,
+    POST_HEADER,
+    POST_ICON,
+    STARBOARD,
+    FakeHub,
+    Modal,
+    Screen,
+    SettingsBot,
+)
+
+NAMES = "Choose the name posts show"
+JUMP_LINKS = "Choose how posts link to the message"
+DISPLAY_NAME = "### Author's name\n-# Posts show the name the author has on every server."
+MENTION_OFF = "### Mention the author\n-# Posts name the author in bold."
+AVATAR_ON = "### Avatar\n-# Posts show the author's avatar beside their name."
+REPLY_ON = "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers."
+MESSAGE_LINK = (
+    "### Link to the message\n-# The message's link beside the count, which Discord shows with the channel's name."
+)
+LINKS_AS_TEXT_OFF = "### Links as text\n-# Posts show the link previews of the message."
+LIMITS = [
+    "### Text length\n```py\n1000\n```\n-# Longer text is cut at this many characters.",
+    "### Images\n```py\n4\n```\n-# A post shows at most this many images, videos and stickers.",
+    "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
+]
+NAME_OPTIONS = [
+    (
+        "Nickname",
+        "NAME_STYLE_NICKNAME",
+        "Posts show the author's nickname on this server, or their display name if they have none.",
+    ),
+    ("Display name", "NAME_STYLE_DISPLAY_NAME", "Posts show the name the author has on every server."),
+    ("Username", "NAME_STYLE_USERNAME", "Posts show the author's unique username."),
+]
+JUMP_LINK_OPTIONS = [
+    ("Button", "JUMP_LINK_BUTTON", "A 'Jump to message' button at the bottom of the post."),
+    ("Link", "JUMP_LINK_LINK", "A 'Jump to message' link beside the count."),
+    (
+        "Message link",
+        "JUMP_LINK_MENTION",
+        "The message's link beside the count, which Discord shows with the channel's name.",
+    ),
+]
+NOT_ACCEPTED = [
+    f"### {ERROR_ICON} Setting not accepted",
+    "The starboard doesn't take one of these values.",
+    "-# Change it and try again.",
+]
+
+
+def options(screen: Screen, placeholder: str) -> list[tuple[str, str, str]]:
+    return [
+        (option["label"], option["value"], option["description"]) for option in screen.selects[placeholder]["options"]
+    ]
+
+
+def picked(screen: Screen, placeholder: str) -> list[str]:
+    return [option["label"] for option in screen.selects[placeholder]["options"] if option.get("default")]
+
+
+def limits(**changed: int) -> UpdateSettingsRequest:
+    settings = Settings(guild_id=GUILD)
+    for name, value in changed.items():
+        setattr(settings, name, value)
+    return UpdateSettingsRequest(settings=settings, update_mask=FieldMask(paths=list(changed)))
+
+
+def redrawn(submitted: NonCallableMagicMock) -> Screen:
+    edited = submitted.edit_initial_response.await_args
+    assert edited is not None
+    return Screen(edited.kwargs["components"])
+
+
+def refused(submitted: NonCallableMagicMock) -> Screen:
+    answer = submitted.execute.await_args
+    assert answer is not None
+    assert answer.kwargs["flags"] == hikari.MessageFlag.EPHEMERAL
+    submitted.edit_initial_response.assert_not_awaited()
+    return Screen(answer.kwargs["components"])
+
+
+async def test_post_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+
+    screen = await bot.command("post")
+
+    assert screen.accent == STARBOARD.accent_color
+    assert screen.texts == [
+        POST_HEADER,
+        DISPLAY_NAME,
+        MENTION_OFF,
+        AVATAR_ON,
+        REPLY_ON,
+        MESSAGE_LINK,
+        LINKS_AS_TEXT_OFF,
+        *LIMITS,
+    ]
+    assert screen.switch("Mention the author") == OFF_SWITCH
+    assert screen.switch("Avatar") == ON_SWITCH
+    assert screen.switch("Replied-to message") == ON_SWITCH
+    assert screen.switch("Links as text") == OFF_SWITCH
+    assert screen.switch("Text length") == ("Change limits", BUTTON_ICONS["edit"])
+    assert options(screen, NAMES) == NAME_OPTIONS
+    assert options(screen, JUMP_LINKS) == JUMP_LINK_OPTIONS
+    assert picked(screen, NAMES) == ["Display name"]
+    assert picked(screen, JUMP_LINKS) == ["Message link"]
+    assert screen.rows == [[NAMES], [JUMP_LINKS], ["Back to overview"]]
+    assert screen.kinds[:2] == [hikari.ComponentType.TEXT_DISPLAY, hikari.ComponentType.SEPARATOR]
+    assert screen.kinds[-2:] == [hikari.ComponentType.SEPARATOR, hikari.ComponentType.ACTION_ROW]
+    assert screen.size <= 40
+    assert configs.updates == []
+
+
+async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = Config(
+        settings=Settings(
+            guild_id=GUILD,
+            required=3,
+            name_style=NAME_STYLE_NICKNAME,
+            mention_author=True,
+            jump_link=JUMP_LINK_BUTTON,
+            links_as_text=True,
+            max_content=200,
+            max_images=1,
+            max_embeds=0,
+        )
+    )
+
+    screen = await bot.command("post", locale=hikari.Locale.DE)
+
+    assert screen.texts == [
+        f"# {POST_ICON} Post\n-# Wie ein Post aussieht: Name des Autors, Link, Vorschauen und Grenzen.",
+        "### Name des Autors\n-# Posts zeigen den Spitznamen des Autors auf diesem Server, sonst seinen Anzeigenamen.",
+        "### Autor erwähnen\n-# Posts erwähnen den Autor, statt ihn zu nennen, ohne ihn anzupingen.",
+        "### Avatar\n-# Posts zeigen keinen Avatar.",
+        "### Beantwortete Nachricht\n-# Der Post einer Antwort lässt die Nachricht weg, auf die sie antwortet.",
+        "### Link zur Nachricht\n-# Ein Button „Zur Nachricht springen“ unten im Post.",
+        "### Links als Text\n-# Posts lassen Linkvorschauen weg; Links bleiben im Text, wie sie geschrieben wurden.",
+        "### Textlänge\n```py\n200\n```\n-# Längerer Text wird nach so vielen Zeichen gekürzt.",
+        "### Bilder\n```py\n1\n```\n-# Ein Post zeigt höchstens so viele Bilder, Videos und Sticker.",
+        "### Embeds\n```py\n0\n```\n-# Ein Post zeigt höchstens so viele Linkvorschauen und Embeds.",
+    ]
+    assert screen.switch("Autor erwähnen") == ("An", BUTTON_ICONS["toggle_on"])
+    assert screen.switch("Avatar") == ("Aus", BUTTON_ICONS["toggle_off"])
+    assert screen.switch("Beantwortete Nachricht") == ("Aus", BUTTON_ICONS["toggle_off"])
+    assert screen.switch("Links als Text") == ("An", BUTTON_ICONS["toggle_on"])
+    assert screen.switch("Textlänge") == ("Grenzen ändern", BUTTON_ICONS["edit"])
+    assert [label for label, _, _ in options(screen, "Namen für Posts wählen")] == [
+        "Spitzname",
+        "Anzeigename",
+        "Benutzername",
+    ]
+    assert picked(screen, "Namen für Posts wählen") == ["Spitzname"]
+    assert [label for label, _, _ in options(screen, "Link zur Nachricht wählen")] == [
+        "Button",
+        "Link",
+        "Nachrichtenlink",
+    ]
+    assert picked(screen, "Link zur Nachricht wählen") == ["Button"]
+    assert screen.rows[-1] == ["Zurück zur Übersicht"]
+
+
+@pytest.mark.parametrize("locale", [hikari.Locale.EN_US, hikari.Locale.DE])
+async def test_every_choice_fits_discords_select_menu(bot: SettingsBot, locale: hikari.Locale) -> None:
+    screen = await bot.command("post", locale=locale)
+
+    for select in screen.selects.values():
+        assert all(len(option["label"]) <= 100 for option in select["options"])
+        assert all(len(option["description"]) <= 100 for option in select["options"])
+
+
+async def test_unset_choices_show_what_posts_follow(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = Config(settings=Settings(guild_id=GUILD, required=3))
+
+    screen = await bot.command("post")
+
+    assert screen.texts[1] == DISPLAY_NAME
+    assert screen.texts[5] == MESSAGE_LINK
+    assert picked(screen, NAMES) == ["Display name"]
+    assert picked(screen, JUMP_LINKS) == ["Message link"]
+
+
+@pytest.mark.parametrize(
+    ("setting", "written", "path", "text"),
+    [
+        (
+            "Mention the author",
+            Settings(guild_id=GUILD, mention_author=True),
+            "mention_author",
+            "### Mention the author\n-# Posts mention the author instead of naming them, without pinging them.",
+        ),
+        (
+            "Avatar",
+            Settings(guild_id=GUILD, show_avatar=False),
+            "show_avatar",
+            "### Avatar\n-# Posts show no avatar.",
+        ),
+        (
+            "Replied-to message",
+            Settings(guild_id=GUILD, show_reply=False),
+            "show_reply",
+            "### Replied-to message\n-# The post of a reply leaves out the message it answers.",
+        ),
+        (
+            "Links as text",
+            Settings(guild_id=GUILD, links_as_text=True),
+            "links_as_text",
+            "### Links as text\n-# Posts leave out link previews; links stay in the text as written.",
+        ),
+    ],
+)
+async def test_post_switches_write_only_their_field(
+    bot: SettingsBot, hub: FakeHub, setting: str, written: Settings, path: str, text: str
+) -> None:
+    configs, _, _ = hub
+    post = await bot.command("post")
+    before = post.switch(setting)
+
+    await bot.click(post, setting)
+
+    assert configs.updates == [UpdateSettingsRequest(settings=written, update_mask=FieldMask(paths=[path]))]
+    screen = bot.updated_screen()
+    assert screen.switch(setting) != before
+    assert text in screen.texts
+    await bot.click(screen, setting)
+    assert bot.updated_screen().switch(setting) == before
+
+
+async def test_a_switch_on_an_outdated_panel_writes_the_state_it_showed(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    post = await bot.command("post")
+
+    await bot.click(post, "Avatar")
+    await bot.click(post, "Avatar")
+
+    written = Settings(guild_id=GUILD, show_avatar=False)
+    assert (
+        configs.updates == [UpdateSettingsRequest(settings=written, update_mask=FieldMask(paths=["show_avatar"]))] * 2
+    )
+
+
+@pytest.mark.parametrize(
+    ("value", "label"),
+    [(NAME_STYLE_NICKNAME, "Nickname"), (NAME_STYLE_DISPLAY_NAME, "Display name"), (NAME_STYLE_USERNAME, "Username")],
+)
+async def test_name_select_writes_only_its_field(
+    bot: SettingsBot, hub: FakeHub, value: NameStyle.ValueType, label: str
+) -> None:
+    configs, _, _ = hub
+    post = await bot.command("post")
+
+    await bot.click(post, NAMES, NameStyle.Name(value))
+
+    assert configs.updates == [
+        UpdateSettingsRequest(
+            settings=Settings(guild_id=GUILD, name_style=value), update_mask=FieldMask(paths=["name_style"])
+        )
+    ]
+    screen = bot.updated_screen()
+    hint = next(hint for option, _, hint in NAME_OPTIONS if option == label)
+    assert screen.texts[1] == f"### Author's name\n-# {hint}"
+    assert picked(screen, NAMES) == [label]
+
+
+@pytest.mark.parametrize(
+    ("value", "label"), [(JUMP_LINK_BUTTON, "Button"), (JUMP_LINK_LINK, "Link"), (JUMP_LINK_MENTION, "Message link")]
+)
+async def test_jump_link_select_writes_only_its_field(
+    bot: SettingsBot, hub: FakeHub, value: JumpLink.ValueType, label: str
+) -> None:
+    configs, _, _ = hub
+    post = await bot.command("post")
+
+    await bot.click(post, JUMP_LINKS, JumpLink.Name(value))
+
+    assert configs.updates == [
+        UpdateSettingsRequest(
+            settings=Settings(guild_id=GUILD, jump_link=value), update_mask=FieldMask(paths=["jump_link"])
+        )
+    ]
+    screen = bot.updated_screen()
+    hint = next(hint for option, _, hint in JUMP_LINK_OPTIONS if option == label)
+    assert screen.texts[5] == f"### Link to the message\n-# {hint}"
+    assert picked(screen, JUMP_LINKS) == [label]
+
+
+async def test_a_hub_refusal_leaves_the_post_page_unchanged(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    post = await bot.command("post")
+    configs.refusal = "REASON_INVALID_SETTING"
+
+    await bot.click(post, NAMES, "NAME_STYLE_USERNAME")
+
+    reply = bot.replied_screen()
+    assert reply.accent == 0xE24B4A
+    assert reply.texts == NOT_ACCEPTED
+    assert configs.configs[GUILD].settings.name_style == NAME_STYLE_DISPLAY_NAME
+
+
+async def test_limits_modal_shows_the_stored_limits(bot: SettingsBot) -> None:
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+
+    assert modal.title == "Change limits"
+    assert [
+        (field["custom_id"], field["label"], field["value"], field["placeholder"], field["max_length"])
+        for field in modal.fields
+    ] == [
+        ("max_content", "Text length", "1000", "1 to 4000", 4),
+        ("max_images", "Images", "4", "0 to 10", 2),
+        ("max_embeds", "Embeds", "4", "0 to 10", 2),
+    ]
+    assert all(field["required"] for field in modal.fields)
+
+
+async def test_limits_modal_speaks_the_callers_language(bot: SettingsBot) -> None:
+    post = await bot.command("post", locale=hikari.Locale.DE)
+
+    modal = Modal(await bot.click(post, "Textlänge", locale=hikari.Locale.DE))
+
+    assert modal.title == "Grenzen ändern"
+    assert [(field["label"], field["placeholder"]) for field in modal.fields] == [
+        ("Textlänge", "1 bis 4000"),
+        ("Bilder", "0 bis 10"),
+        ("Embeds", "0 bis 10"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("typed", "written"),
+    [
+        (("500", "4", "4"), limits(max_content=500)),
+        ((" 4000 ", "0", "4"), limits(max_content=4000, max_images=0)),
+        (("1", "10", "10"), limits(max_content=1, max_images=10, max_embeds=10)),
+        (("1000", "4", "0"), limits(max_embeds=0)),
+    ],
+    ids=["text", "text-and-images", "all", "embeds"],
+)
+async def test_limits_modal_writes_only_the_changed_limits(
+    bot: SettingsBot, hub: FakeHub, typed: tuple[str, str, str], written: UpdateSettingsRequest
+) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+
+    submitted = await bot.submit(modal, *typed)
+
+    deferred = submitted.create_initial_response.await_args
+    assert deferred is not None
+    assert deferred.args[0] == hikari.ResponseType.DEFERRED_MESSAGE_UPDATE
+    assert configs.updates == [written]
+    screen = redrawn(submitted)
+    assert screen.texts[0] == POST_HEADER
+    assert [text.split("\n")[2] for text in screen.texts[7:]] == [value.strip() for value in typed]
+
+
+async def test_limits_modal_without_changes_writes_nothing(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+
+    submitted = await bot.submit(modal, "1000", "4", "04")
+
+    assert configs.updates == []
+    assert redrawn(submitted).texts[7:] == LIMITS
+
+
+@pytest.mark.parametrize(
+    ("typed", "text"),
+    [
+        (("0", "4", "4"), "'Text length' takes a number from 1 to 4000, not 0."),
+        (("4001", "4", "4"), "'Text length' takes a number from 1 to 4000, not 4001."),
+        (("1000", "11", "4"), "'Images' takes a number from 0 to 10, not 11."),
+        (("1000", "4", "99"), "'Embeds' takes a number from 0 to 10, not 99."),
+    ],
+    ids=["text-zero", "text-above", "images-above", "embeds-above"],
+)
+async def test_limits_modal_refuses_numbers_out_of_range(
+    bot: SettingsBot, hub: FakeHub, typed: tuple[str, str, str], text: str
+) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+
+    submitted = await bot.submit(modal, *typed)
+
+    reply = refused(submitted)
+    assert reply.accent == 0xE24B4A
+    assert reply.texts == [f"### {ERROR_ICON} Number out of range", text, "-# Type a number in that range."]
+    assert configs.updates == []
+
+
+@pytest.mark.parametrize("typed", [("many", "4", "4"), ("1000", "-1", "4"), ("1000", "4", "2.5")])
+async def test_limits_modal_refuses_what_is_not_a_number(
+    bot: SettingsBot, hub: FakeHub, typed: tuple[str, str, str]
+) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+
+    submitted = await bot.submit(modal, *typed)
+
+    unreadable = next(value for value in typed if not value.isdecimal())
+    assert refused(submitted).texts == [
+        f"### {ERROR_ICON} Not a number",
+        f"I can't read {unreadable} as a number.",
+        "-# Type a whole number, such as 3.",
+    ]
+    assert configs.updates == []
+
+
+async def test_limits_modal_refusal_speaks_the_callers_language(bot: SettingsBot) -> None:
+    post = await bot.command("post", locale=hikari.Locale.DE)
+    modal = Modal(await bot.click(post, "Textlänge", locale=hikari.Locale.DE))
+
+    submitted = await bot.submit(modal, "5000", "4", "4", locale=hikari.Locale.DE)
+
+    assert refused(submitted).texts == [
+        f"### {ERROR_ICON} Zahl außerhalb des Bereichs",
+        "„Textlänge“ nimmt eine Zahl von 1 bis 4000, nicht 5000.",
+        "-# Gib eine Zahl in diesem Bereich ein.",
+    ]
+
+
+async def test_limits_modal_explains_a_refusal_of_the_hub(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+    configs.refusal = "REASON_INVALID_SETTING"
+
+    submitted = await bot.submit(modal, "500", "4", "4")
+
+    assert refused(submitted).texts == NOT_ACCEPTED
+    assert configs.configs[GUILD].settings.max_content == 1000
+
+
+async def test_limits_modal_says_when_the_hub_is_out_of_reach(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+    configs.unavailable = True
+
+    submitted = await bot.submit(modal, "500", "4", "4")
+
+    assert refused(submitted).texts == [
+        f"### {ERROR_ICON} Not reachable right now",
+        "I can't reach my data at the moment. Try again in a minute.",
+    ]
+
+
+async def test_the_limits_modal_is_a_new_one_when_the_limits_changed(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    before = Modal(await bot.click(await bot.command("post"), "Text length"))
+    again = Modal(await bot.click(await bot.command("post"), "Text length"))
+    configs.configs[GUILD].settings.max_images = 2
+
+    changed = Modal(await bot.click(await bot.command("post"), "Text length"))
+
+    assert before.custom_id == again.custom_id
+    assert changed.custom_id != before.custom_id
+    assert changed.custom_id.startswith("starboard-limits:")
+    assert changed.fields[1]["value"] == "2"
+
+
+async def test_a_changed_look_shows_when_the_page_opens_again(bot: SettingsBot) -> None:
+    post = await bot.command("post")
+    await bot.click(post, JUMP_LINKS, "JUMP_LINK_BUTTON")
+    await bot.click(bot.updated_screen(), "Back to overview")
+
+    await bot.click(bot.updated_screen(), f"{POST_ICON} Post")
+
+    assert picked(bot.updated_screen(), JUMP_LINKS) == ["Button"]

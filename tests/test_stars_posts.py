@@ -8,15 +8,37 @@ import pytest
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_UP,
     JUMP_LINK_BUTTON,
+    JUMP_LINK_LINK,
+    JUMP_LINK_MENTION,
+    JUMP_LINK_UNSPECIFIED,
+    NAME_STYLE_DISPLAY_NAME,
     NAME_STYLE_NICKNAME,
+    NAME_STYLE_UNSPECIFIED,
+    NAME_STYLE_USERNAME,
     POST_STYLE_FORWARD,
     BoardEmoji,
     Config,
     Emoji,
+    NameStyle,
     Tier,
 )
 from risa import ui
-from stars_bot import ACCENT, CHANNEL, GUILD, LINK, ORIGINAL, WHEN, Discord, Engine, Post, board_config, message, user
+from stars_bot import (
+    ACCENT,
+    AUTHOR,
+    CHANNEL,
+    GUILD,
+    LINK,
+    ORIGINAL,
+    WHEN,
+    Discord,
+    Engine,
+    Post,
+    board_config,
+    member,
+    message,
+    user,
+)
 
 from starboard.ext.stars.counting import Counts
 from starboard.ext.stars.posts import TEXT_LIMIT, first_emoji, post_layout, settings_not_built_yet
@@ -56,13 +78,13 @@ def shown(
     config: Config | None = None,
     locale: str = "en-US",
     counts: Counts = THREE,
+    member: hikari.Member | None = None,
 ) -> Post:
     discord.add(payload)
     original = discord.entities.deserialize_message({**payload, "reactions": discord.reactions_of(int(payload["id"]))})
     config = config or board_config()
-    layout = post_layout(
-        original, GUILD, counts, config, first_emoji(config, EMOJI_KIND_UP, original), engine.catalog, locale, ACCENT
-    )
+    plus = first_emoji(config, EMOJI_KIND_UP, original)
+    layout = post_layout(original, member, GUILD, counts, config, plus, engine.catalog, locale, ACCENT)
     return Post(ui.render(layout).components)
 
 
@@ -352,8 +374,15 @@ def test_a_custom_plus_emoji_nobody_used_yet_is_drawn_by_its_id(discord: Discord
 
 
 @pytest.mark.parametrize("max_images", [0, 4, 10])
-async def test_stays_within_discords_limits(engine: Engine, discord: Discord, max_images: int) -> None:
-    config = board_config(max_content=4000, max_images=max_images, max_embeds=10)
+@pytest.mark.parametrize(
+    "look",
+    [{}, {"jump_link": JUMP_LINK_BUTTON}, {"jump_link": JUMP_LINK_LINK, "mention_author": True}],
+    ids=["message-link", "button", "link-and-mention"],
+)
+async def test_stays_within_discords_limits(
+    engine: Engine, discord: Discord, max_images: int, look: dict[str, Any]
+) -> None:
+    config = board_config(max_content=4000, max_images=max_images, max_embeds=10, **look)
     config.ClearField("emojis")
     config.emojis.append(BoardEmoji(emoji=Emoji(custom_id=900), kind=EMOJI_KIND_UP))
     discord.animated.add(900)
@@ -395,30 +424,23 @@ async def test_stays_within_discords_limits(engine: Engine, discord: Discord, ma
 
 
 def test_names_the_settings_posts_cannot_follow_yet() -> None:
-    config = board_config(
-        post_style=POST_STYLE_FORWARD,
+    look = board_config(
         jump_link=JUMP_LINK_BUTTON,
         name_style=NAME_STYLE_NICKNAME,
         mention_author=True,
         show_avatar=False,
         show_reply=False,
-        reupload_attachments=True,
         links_as_text=True,
+        max_content=1,
+        max_images=0,
+        max_embeds=0,
     )
+    config = board_config(post_style=POST_STYLE_FORWARD, reupload_attachments=True)
     config.tiers.append(Tier(threshold=5, color=0xFFFFFF))
 
     assert settings_not_built_yet(board_config()) == []
-    assert settings_not_built_yet(config) == [
-        "post_style",
-        "jump_link",
-        "name_style",
-        "mention_author",
-        "show_avatar",
-        "show_reply",
-        "reupload_attachments",
-        "links_as_text",
-        "tiers",
-    ]
+    assert settings_not_built_yet(look) == []
+    assert settings_not_built_yet(config) == ["post_style", "reupload_attachments", "tiers"]
 
 
 async def test_keeps_a_link_whose_media_finds_no_room_in_the_gallery(engine: Engine, discord: Discord) -> None:
@@ -429,3 +451,165 @@ async def test_keeps_a_link_whose_media_finds_no_room_in_the_gallery(engine: Eng
 
     assert post.texts[0] == f"**Alice**\n{KLIPY}"
     assert post.media == [file["url"] for file in files]
+
+
+def test_an_unset_name_and_link_look_as_the_defaults(engine: Engine, discord: Discord) -> None:
+    unset = board_config(name_style=NAME_STYLE_UNSPECIFIED, jump_link=JUMP_LINK_UNSPECIFIED)
+
+    post = shown(engine, discord, message(), config=unset)
+
+    assert post.count_line == COUNT_LINE
+    assert post.texts == ["**Alice**\nLook at this", TIME]
+    assert post.buttons == []
+
+
+@pytest.mark.parametrize(
+    ("name_style", "nick", "heading", "avatar"),
+    [
+        (NAME_STYLE_NICKNAME, "Ally", "**Ally**", "Ally's avatar"),
+        (NAME_STYLE_NICKNAME, None, "**Alice**", "Alice's avatar"),
+        (NAME_STYLE_DISPLAY_NAME, "Ally", "**Alice**", "Alice's avatar"),
+        (NAME_STYLE_USERNAME, "Ally", "**alice**", "alice's avatar"),
+    ],
+    ids=["nickname", "nickname-unset", "display-name", "username"],
+)
+def test_names_the_author_as_the_board_says(
+    engine: Engine,
+    discord: Discord,
+    name_style: NameStyle.ValueType,
+    nick: str | None,
+    heading: str,
+    avatar: str,
+) -> None:
+    author = discord.entities.deserialize_member(member(AUTHOR, "alice", nick), guild_id=hikari.Snowflake(GUILD))
+
+    post = shown(engine, discord, message(), config=board_config(name_style=name_style), member=author)
+
+    assert post.texts[0] == f"{heading}\nLook at this"
+    assert post.thumbnail["description"] == avatar
+
+
+def test_a_nickname_without_the_member_falls_back_to_the_display_name(engine: Engine, discord: Discord) -> None:
+    post = shown(engine, discord, message(), config=board_config(name_style=NAME_STYLE_NICKNAME))
+
+    assert post.texts[0] == "**Alice**\nLook at this"
+
+
+def test_mentions_the_author_instead_of_naming_them(engine: Engine, discord: Discord) -> None:
+    replied = message(499, content="What do you think?", author=user(1, "bob"))
+
+    post = shown(
+        engine,
+        discord,
+        message(type=hikari.MessageType.REPLY, referenced_message=replied),
+        config=board_config(mention_author=True),
+    )
+
+    assert post.texts[0] == f"<@{AUTHOR}>\n> -# Replying to **Bob**: What do you think?\nLook at this"
+    assert post.thumbnail["description"] == "Alice's avatar"
+
+
+def test_names_a_webhook_it_cannot_mention(engine: Engine, discord: Discord) -> None:
+    post = shown(engine, discord, message(webhook_id="600"), config=board_config(mention_author=True))
+
+    assert post.texts[0] == "**Alice**\nLook at this"
+
+
+def test_leaves_the_avatar_out(engine: Engine, discord: Discord) -> None:
+    post = shown(engine, discord, message(), config=board_config(show_avatar=False))
+
+    assert post.kinds == [hikari.ComponentType.TEXT_DISPLAY, hikari.ComponentType.TEXT_DISPLAY]
+    assert post.texts == ["**Alice**\nLook at this", TIME]
+    assert post.thumbnail == {}
+
+
+def test_leaves_the_replied_to_message_out(engine: Engine, discord: Discord) -> None:
+    replied = message(499, content="What do you think?", author=user(1, "bob"))
+
+    post = shown(
+        engine,
+        discord,
+        message(type=hikari.MessageType.REPLY, referenced_message=replied),
+        config=board_config(show_reply=False),
+    )
+
+    assert post.texts[0] == "**Alice**\nLook at this"
+
+
+@pytest.mark.parametrize(("locale", "label"), [("en-US", "Jump to message"), ("de", "Zur Nachricht springen")])
+def test_links_to_the_original_with_a_button_at_the_bottom(
+    engine: Engine, discord: Discord, locale: str, label: str
+) -> None:
+    post = shown(engine, discord, message(), config=board_config(jump_link=JUMP_LINK_BUTTON), locale=locale)
+
+    assert post.count_line == f"{STAR} **3**"
+    assert post.buttons == [(label, LINK)]
+    assert post.kinds[-1] == hikari.ComponentType.ACTION_ROW
+    assert post.texts == ["**Alice**\nLook at this", TIME]
+
+
+@pytest.mark.parametrize(("locale", "label"), [("en-US", "Jump to message"), ("de", "Zur Nachricht springen")])
+def test_links_to_the_original_with_a_link_in_the_count_line(
+    engine: Engine, discord: Discord, locale: str, label: str
+) -> None:
+    post = shown(engine, discord, message(), config=board_config(jump_link=JUMP_LINK_LINK), locale=locale)
+
+    assert post.count_line == f"{STAR} **3** | [{label}]({LINK})"
+    assert post.buttons == []
+
+
+def test_shows_the_message_link_as_it_is(engine: Engine, discord: Discord) -> None:
+    post = shown(engine, discord, message(), config=board_config(jump_link=JUMP_LINK_MENTION))
+
+    assert post.count_line == COUNT_LINE
+    assert post.buttons == []
+
+
+def test_keeps_links_as_text_without_their_previews(engine: Engine, discord: Discord) -> None:
+    link = "https://example.org/stars"
+    article = preview(title="Stars", url=link, description="Rising", thumbnail=picture("https://example.org/t.png"))
+    gif = preview(url=KLIPY, video=picture("https://static.klipy.com/star.mp4"))
+
+    with_words = shown(
+        engine, discord, message(content=f"see {link}", embeds=[article]), config=board_config(links_as_text=True)
+    )
+    only_a_gif = shown(
+        engine, discord, message(ORIGINAL + 1, content=KLIPY, embeds=[gif]), config=board_config(links_as_text=True)
+    )
+
+    assert with_words.texts == [f"**Alice**\nsee {link}", TIME]
+    assert with_words.media == []
+    assert only_a_gif.texts == [f"**Alice**\n{KLIPY}", TIME]
+    assert only_a_gif.media == []
+
+
+def test_keeps_attachments_with_links_as_text(engine: Engine, discord: Discord) -> None:
+    files = [attachment(1, "cat.png", "image/png")]
+
+    post = shown(engine, discord, message(attachments=files), config=board_config(links_as_text=True))
+
+    assert post.media == [files[0]["url"]]
+
+
+@pytest.mark.parametrize(("max_content", "shown_text"), [(1, "…"), (5, "Look…"), (12, "Look at this")])
+def test_cuts_the_text_to_the_boards_length(
+    engine: Engine, discord: Discord, max_content: int, shown_text: str
+) -> None:
+    post = shown(engine, discord, message(), config=board_config(max_content=max_content))
+
+    assert post.texts[0] == f"**Alice**\n{shown_text}"
+
+
+def test_shows_no_images_and_no_embeds_when_the_board_takes_none(engine: Engine, discord: Discord) -> None:
+    files = [attachment(1, "cat.png", "image/png")]
+    article = preview(title="Stars", url="https://example.org", thumbnail=picture("https://example.org/t.png"))
+
+    post = shown(
+        engine,
+        discord,
+        message(attachments=files, embeds=[article]),
+        config=board_config(max_images=0, max_embeds=0),
+    )
+
+    assert post.media == []
+    assert post.texts == ["**Alice**\nLook at this", TIME]

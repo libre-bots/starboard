@@ -69,6 +69,11 @@ def message(
     }
 
 
+def member(user_id: int, name: str, nick: str | None) -> dict[str, Any]:
+    """A server member as Discord's REST API sends it."""
+    return {"user": user(user_id, name), "nick": nick, "roles": [], "joined_at": WHEN, "deaf": False, "mute": False}
+
+
 def channel(channel_id: int, *, nsfw: bool = False) -> hikari.GuildTextChannel:
     found = create_autospec(hikari.GuildTextChannel, instance=True)
     found.id = hikari.Snowflake(channel_id)
@@ -80,7 +85,8 @@ class Discord:
     """Discord as the engine sees it: messages with the people who reacted on them, channels, and the bot's posts.
 
     `react` adds reactors, from which a fetched message gets its reaction totals. Messages the bot creates are kept
-    and can be fetched and deleted. `refusing` makes reading and deleting fail with Forbidden.
+    and can be fetched and deleted. `members` holds the server's members by id, which the cache does not know.
+    `refusing` makes reading and deleting fail with Forbidden.
     """
 
     def __init__(self) -> None:
@@ -103,6 +109,9 @@ class Discord:
         self.cache.get_guild_channel.side_effect = self.channels.get
         self.cache.get_thread.return_value = None
         self.cache.get_guild.return_value = create_autospec(hikari.GatewayGuild, instance=True)
+        self.cache.get_member.return_value = None
+        self.members: dict[int, dict[str, Any]] = {}
+        self.rest.fetch_member.side_effect = self.fetch_member
         self.rest.fetch_message.side_effect = self.fetch_message
         self.rest.fetch_reactions_for_emoji.side_effect = self.fetch_reactors
         self.rest.create_message.side_effect = self.create_message
@@ -158,6 +167,14 @@ class Discord:
                 reaction["me" if kind == hikari.ReactionType.NORMAL else "me_burst"] = True
         return list(totals.values())
 
+    async def fetch_member(
+        self, guild: hikari.SnowflakeishOr[hikari.PartialGuild], user: hikari.SnowflakeishOr[hikari.PartialUser]
+    ) -> hikari.Member:
+        payload = self.members.get(int(user))
+        if payload is None:
+            raise hikari.NotFoundError(url="", headers={}, raw_body="", message="Unknown Member", code=10007)
+        return self.entities.deserialize_member(payload, guild_id=hikari.Snowflake(int(guild)))
+
     def fetch_reactors(
         self,
         channel: hikari.SnowflakeishOr[hikari.TextableChannel],
@@ -203,7 +220,7 @@ class Discord:
 
 class Post:
     """What a post shows: the count line above it, and in its container the accent, the texts in order, the media of
-    its galleries and its thumbnail."""
+    its galleries, its thumbnail and the labels and URLs of its link buttons."""
 
     def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
         line, container = components
@@ -216,6 +233,7 @@ class Post:
         self.texts: list[str] = []
         self.media: list[str] = []
         self.thumbnail: dict[str, Any] = {}
+        self.buttons: list[tuple[str, str]] = []
         for child in self.payload["components"]:
             self.kinds.append(hikari.ComponentType(child["type"]))
             if child["type"] == hikari.ComponentType.TEXT_DISPLAY:
@@ -225,6 +243,8 @@ class Post:
                 self.thumbnail = child["accessory"]
             elif child["type"] == hikari.ComponentType.MEDIA_GALLERY:
                 self.media.extend(item["media"]["url"] for item in child["items"])
+            elif child["type"] == hikari.ComponentType.ACTION_ROW:
+                self.buttons.extend((button["label"], button["url"]) for button in child["components"])
         self.galleries = [
             child["items"]
             for child in self.payload["components"]
@@ -233,7 +253,7 @@ class Post:
 
     @property
     def text_length(self) -> int:
-        return len(self.count_line) + sum(len(text) for text in self.texts)
+        return len(self.count_line) + sum(len(text) for text in [*self.texts, *(label for label, _ in self.buttons)])
 
     @property
     def size(self) -> int:

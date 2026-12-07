@@ -33,9 +33,10 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
         "### Counting\n-# How many reactions bring a message to the board, and which ones count.",
         "### Emojis\n-# The reactions that count for or against a message.",
         "### Behaviour\n-# How posts follow their messages, and how I react to them.",
+        "### Post\n-# How a post looks: the author's name, the link, previews and limits.",
         "### Language\n-# The language I use for messages everyone on the server can see.",
     ]
-    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 5
+    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 6
 
 
 @pytest.mark.parametrize(
@@ -83,6 +84,23 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
                 "### My reactions on posts\n-# When I post a message, I react to the post with the first plus emoji.",
             ],
             ["On", "On", "Back to overview"],
+        ),
+        (
+            "Post",
+            [
+                "# Post\n-# How a post looks: the author's name, the link, previews and limits.",
+                "### Author's name\n-# Posts show the name the author has on every server.",
+                "### Mention the author\n-# Posts name the author in bold.",
+                "### Avatar\n-# Posts show the author's avatar beside their name.",
+                "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers.",
+                "### Link to the message\n-# The message's link beside the count, which Discord shows with the "
+                "channel's name.",
+                "### Links as text\n-# Posts show the link previews of the message.",
+                "### Text length\n```py\n1000\n```\n-# Longer text is cut at this many characters.",
+                "### Images\n```py\n4\n```\n-# A post shows at most this many images, videos and stickers.",
+                "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
+            ],
+            ["Off", "On", "On", "Off", "Change limits", "Back to overview"],
         ),
         (
             "Language",
