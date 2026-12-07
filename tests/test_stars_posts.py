@@ -10,7 +10,6 @@ from librebots.starboard.v1.starboard_pb2 import (
     JUMP_LINK_BUTTON,
     NAME_STYLE_NICKNAME,
     POST_STYLE_FORWARD,
-    REACT_ON_POST_NONE,
     BoardEmoji,
     Config,
     Emoji,
@@ -20,7 +19,7 @@ from risa import ui
 from stars_bot import ACCENT, CHANNEL, GUILD, LINK, ORIGINAL, WHEN, Discord, Engine, Post, board_config, message, user
 
 from starboard.ext.stars.counting import Counts
-from starboard.ext.stars.posts import TEXT_LIMIT, plus_emoji, post_layout, settings_not_built_yet
+from starboard.ext.stars.posts import TEXT_LIMIT, first_emoji, post_layout, settings_not_built_yet
 
 STAR = "⭐"
 THREE = Counts(upvotes=3, downvotes=0)
@@ -61,7 +60,9 @@ def shown(
     discord.add(payload)
     original = discord.entities.deserialize_message({**payload, "reactions": discord.reactions_of(int(payload["id"]))})
     config = config or board_config()
-    layout = post_layout(original, GUILD, counts, config, plus_emoji(config, original), engine.catalog, locale, ACCENT)
+    layout = post_layout(
+        original, GUILD, counts, config, first_emoji(config, EMOJI_KIND_UP, original), engine.catalog, locale, ACCENT
+    )
     return Post(ui.render(layout).components)
 
 
@@ -344,7 +345,7 @@ def test_a_custom_plus_emoji_nobody_used_yet_is_drawn_by_its_id(discord: Discord
     config.emojis.append(BoardEmoji(emoji=Emoji(custom_id=900), kind=EMOJI_KIND_UP))
     original = discord.entities.deserialize_message({**message(), "reactions": []})
 
-    emoji = plus_emoji(config, original)
+    emoji = first_emoji(config, EMOJI_KIND_UP, original)
 
     assert isinstance(emoji, hikari.CustomEmoji)
     assert (emoji.id, emoji.mention) == (900, "<:e:900>")
@@ -403,7 +404,6 @@ def test_names_the_settings_posts_cannot_follow_yet() -> None:
         show_reply=False,
         reupload_attachments=True,
         links_as_text=True,
-        react_on_post=REACT_ON_POST_NONE,
     )
     config.tiers.append(Tier(threshold=5, color=0xFFFFFF))
 
@@ -417,7 +417,6 @@ def test_names_the_settings_posts_cannot_follow_yet() -> None:
         "show_reply",
         "reupload_attachments",
         "links_as_text",
-        "react_on_post",
         "tiers",
     ]
 

@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 import hikari
 from librebots.kit import Catalog, GuildLanguages, HubError, HubUnavailableError, call_hub
 from librebots.starboard.v1.starboard_pb2 import (
+    EMOJI_KIND_UP,
     ON_POST_DELETED_NOTHING,
     Action,
     Config,
@@ -26,7 +27,7 @@ from risa import ui
 from starboard.config_cache import ConfigCache
 from starboard.ext.stars.counting import Counts, could_reach_required, count_stars, stars_can_count
 from starboard.ext.stars.deleting import delete_post_message
-from starboard.ext.stars.posts import plus_emoji, post_layout, settings_not_built_yet
+from starboard.ext.stars.posts import first_emoji, post_layout, post_reactions, settings_not_built_yet
 from starboard.ext.stars.tasks import Edited, MessageEvent, PostDeleted, StarsChanged
 
 __all__ = ["CONFIRM_PAUSE", "CONFIRM_TRIES", "StarsToPosts"]
@@ -259,8 +260,7 @@ class StarsToPosts:
         A post the hub does not keep is deleted again. One the hub could not be asked about stays.
         """
         board, rest = config.settings.channel_id, self._bot.rest
-        plus = plus_emoji(config, original)
-        layout = await self.build_post(guild_id, config, original, counts, plus)
+        layout = await self.build_post(guild_id, config, original, counts, first_emoji(config, EMOJI_KIND_UP, original))
         async with self._board_locks[board]:
             if not self._board_is_unchanged(guild_id, board):
                 return False
@@ -268,11 +268,11 @@ class StarsToPosts:
             post = await rest.create_message(
                 board, **ui.render(layout), user_mentions=False, role_mentions=False, mentions_everyone=False
             )
-            if plus is not None:
+            for emoji in post_reactions(config, original):
                 try:
-                    await rest.add_reaction(board, post.id, plus)
+                    await rest.add_reaction(board, post.id, emoji)
                 except hikari.HTTPError as exc:
-                    _LOGGER.warning("Could not react on post %s in channel %s: %s", post.id, board, exc)
+                    _LOGGER.warning("Could not react with %s on post %s in channel %s: %s", emoji, post.id, board, exc)
 
         request = ConfirmPostRequest(
             guild_id=guild_id,
@@ -309,7 +309,7 @@ class StarsToPosts:
         A post that is gone counts as deleted, as `mark_post_removed` handles it; true when that posted again with
         other counts than the hub confirmed.
         """
-        layout = await self.build_post(guild_id, config, original, counts, plus_emoji(config, original))
+        layout = await self.build_post(guild_id, config, original, counts, first_emoji(config, EMOJI_KIND_UP, original))
         if not self._board_is_unchanged(guild_id, config.settings.channel_id):
             return False
         try:

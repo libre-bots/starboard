@@ -1,5 +1,6 @@
-"""Adds `/settings` for members who may manage the server: `overview`, `board`, `counting`, `emojis`, `language` and
-`reset`, and the settings panel that `overview`, `board`, `counting` and `emojis` answer with.
+"""Adds `/settings` for members who may manage the server: `overview`, `board`, `counting`, `emojis`, `behaviour`,
+`language` and `reset`, and the settings panel that `overview`, `board`, `counting`, `emojis` and `behaviour` answer
+with.
 
 Needs `hikari.GatewayBot`, `ConfigServiceStub`, `GuildLanguages`, `GuildReporter`, `CommandMentions`, `BotInfo`, the
 bot's `ApplicationEmojis`, a risa client and a `Catalog` with kit's and the bot's texts in lightbulb's dependency
@@ -17,6 +18,7 @@ from librebots.kit import ApplicationEmojis, Catalog
 from risa import ui
 
 # Importing a command module adds its subcommand to the group.
+from starboard.ext.settings import behaviour as behaviour
 from starboard.ext.settings import board as board
 from starboard.ext.settings import counting as counting
 from starboard.ext.settings import emojis as emojis

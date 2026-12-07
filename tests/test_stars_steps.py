@@ -13,11 +13,15 @@ from librebots.starboard.v1.starboard_pb2 import (
     ACTION_MOVE,
     ACTION_NONE,
     ACTION_UPDATE,
+    EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
     JUMP_LINK_BUTTON,
     ON_POST_DELETED_FREEZE,
     ON_POST_DELETED_NOTHING,
     ON_POST_DELETED_REPOST,
+    REACT_ON_POST_NONE,
+    REACT_ON_POST_UPVOTE,
+    REACT_ON_POST_UPVOTE_DOWNVOTE,
     BoardEmoji,
     Config,
     ConfirmPostDeletedRequest,
@@ -30,6 +34,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     MarkPostRemovedResponse,
     OnPostDeleted,
     Post,
+    ReactOnPost,
     RemoveEntryRequest,
     ReportStarsRequest,
     ReportStarsResponse,
@@ -56,6 +61,7 @@ from starboard.ext.stars.tasks import Edited, OriginalDeleted, PostDeleted, Star
 POST = 600
 OLD_BOARD = 220
 STAR = "⭐"
+THUMBS_DOWN = "👎"
 EVENT = StarsChanged(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL)
 EDITED = Edited(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL)
 DELETED = OriginalDeleted(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL)
@@ -250,6 +256,48 @@ async def test_create_sends_the_post_reacts_and_confirms_it(
         )
     ]
     assert len(entries.reports) == 1
+
+
+@pytest.mark.parametrize(
+    ("react_on_post", "reactions"),
+    [
+        (REACT_ON_POST_NONE, []),
+        (REACT_ON_POST_UPVOTE, [STAR]),
+        (REACT_ON_POST_UPVOTE_DOWNVOTE, [STAR, THUMBS_DOWN]),
+    ],
+    ids=["none", "upvote", "upvote-downvote"],
+)
+async def test_the_bot_reacts_on_a_new_post_as_the_board_says(
+    engine: Engine,
+    starred: Discord,
+    stars_hub: StarsHub,
+    react_on_post: ReactOnPost.ValueType,
+    reactions: list[str],
+) -> None:
+    entries, _, _ = stars_hub
+    config = board_config(react_on_post=react_on_post)
+    config.emojis.append(BoardEmoji(emoji=Emoji(unicode=THUMBS_DOWN), kind=EMOJI_KIND_DOWN))
+    engine.configs[GUILD] = config
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    sent = max(starred.messages)
+    reacted = [reaction.args for reaction in starred.rest.add_reaction.await_args_list]
+    assert reacted == [(BOARD, sent, emoji) for emoji in reactions]
+    assert len(entries.confirmations) == 1
+
+
+async def test_plus_and_minus_reacts_with_the_plus_alone_on_a_board_without_minus(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(react_on_post=REACT_ON_POST_UPVOTE_DOWNVOTE)
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    starred.rest.add_reaction.assert_awaited_once_with(BOARD, max(starred.messages), STAR)
 
 
 async def test_a_post_the_hub_does_not_keep_is_deleted(engine: Engine, starred: Discord, stars_hub: StarsHub) -> None:

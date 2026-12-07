@@ -32,9 +32,10 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
         f"> **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
         "### Counting\n3 needed · removed at 2",
         "### Emojis\nPlus ⭐ · Minus none",
+        "### Behaviour\nEdits: Off · Deletions: Off · Deleted post: Nothing · Reactions: Plus",
         "### Language\n🇺🇸 English",
     ]
-    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 4
+    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 5
 
 
 @pytest.mark.parametrize(
@@ -70,6 +71,18 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
                 "-# 1 of 10 emojis, plus and minus together",
             ],
             ["Change emojis", "Back to overview"],
+        ),
+        (
+            "Behaviour",
+            [
+                "# Behaviour\n-# How posts follow their messages, and how I react to them.",
+                "### Follow edits\n-# When someone edits a starred message, I edit its post to match.",
+                "### Follow deletions\n-# When someone deletes a starred message, I delete its post too.",
+                "### When a post is deleted\n-# When someone deletes a post, the message stops counting and stays off "
+                "the board.",
+                "### My reactions on posts\n-# When I post a message, I react to the post with the first plus emoji.",
+            ],
+            ["On", "On", "Back to overview"],
         ),
         (
             "Language",

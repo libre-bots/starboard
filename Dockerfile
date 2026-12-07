@@ -22,6 +22,7 @@ ADD --chmod=644 \
     ${BRAND_URL}/emojis/toggle_off.png \
     ${BRAND_URL}/emojis/toggle_on.png \
     ${BRAND_URL}/emojis/warning.png \
+    ${BRAND_URL}/starboard/emojis/behaviour.png \
     ${BRAND_URL}/starboard/emojis/board.png \
     ${BRAND_URL}/starboard/emojis/counting.png \
     ${BRAND_URL}/starboard/emojis/emojis.png \

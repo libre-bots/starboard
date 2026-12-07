@@ -6,6 +6,7 @@ import hikari
 from hikari.messages import MessageSnapshot
 from librebots.kit import Catalog
 from librebots.starboard.v1.starboard_pb2 import (
+    EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
     JUMP_LINK_MENTION,
     JUMP_LINK_UNSPECIFIED,
@@ -13,15 +14,17 @@ from librebots.starboard.v1.starboard_pb2 import (
     NAME_STYLE_UNSPECIFIED,
     POST_STYLE_COPY,
     POST_STYLE_UNSPECIFIED,
-    REACT_ON_POST_UNSPECIFIED,
+    REACT_ON_POST_NONE,
     REACT_ON_POST_UPVOTE,
+    REACT_ON_POST_UPVOTE_DOWNVOTE,
     Config,
+    EmojiKind,
 )
 from risa import ui
 
 from starboard.ext.stars.counting import Counts
 
-__all__ = ["TEXT_LIMIT", "plus_emoji", "post_layout", "settings_not_built_yet"]
+__all__ = ["TEXT_LIMIT", "first_emoji", "post_layout", "post_reactions", "settings_not_built_yet"]
 
 TEXT_LIMIT = 4000
 _GALLERY_LIMIT = 10
@@ -44,6 +47,11 @@ _GIF_OF_VIDEO = (
     (re.compile(r"(https://media\d*\.giphy\.com/media/(?:[\w.-]+/)+)giphy\.mp4(?:\?\S*)?"), r"\1giphy.gif"),
 )
 _ANIMATED_THUMBNAIL = re.compile(r"https://static\.klipy\.com/\S+\.webp(?:\?\S*)?|https://\S+\.gif(?:\?\S*)?", re.I)
+_REACTION_KINDS = {
+    REACT_ON_POST_NONE: (),
+    REACT_ON_POST_UPVOTE: (EMOJI_KIND_UP,),
+    REACT_ON_POST_UPVOTE_DOWNVOTE: (EMOJI_KIND_UP, EMOJI_KIND_DOWN),
+}
 
 
 def post_layout(
@@ -156,23 +164,31 @@ def post_layout(
     return [ui.TextDisplay(count_line), ui.Container(*children, accent_color=accent)]
 
 
-def plus_emoji(config: Config, original: hikari.Message) -> hikari.UnicodeEmoji | hikari.CustomEmoji | None:
-    """The board's first plus emoji, which the post shows its count with and the bot reacts with on the post."""
-    plus = next((board_emoji.emoji for board_emoji in config.emojis if board_emoji.kind == EMOJI_KIND_UP), None)
-    if plus is None:
+def post_reactions(config: Config, original: hikari.Message) -> list[hikari.UnicodeEmoji | hikari.CustomEmoji]:
+    """The emojis the bot reacts with on the post of `original`, as the board's "react on post" says."""
+    kinds = _REACTION_KINDS.get(config.settings.react_on_post, (EMOJI_KIND_UP,))
+    return [emoji for kind in kinds if (emoji := first_emoji(config, kind, original)) is not None]
+
+
+def first_emoji(
+    config: Config, kind: EmojiKind.ValueType, original: hikari.Message
+) -> hikari.UnicodeEmoji | hikari.CustomEmoji | None:
+    """The board's first emoji of `kind`; the first plus emoji is the one the post shows its count with."""
+    first = next((board_emoji.emoji for board_emoji in config.emojis if board_emoji.kind == kind), None)
+    if first is None:
         return None
-    if not plus.HasField("custom_id"):
-        return hikari.UnicodeEmoji(plus.unicode)
+    if not first.HasField("custom_id"):
+        return hikari.UnicodeEmoji(first.unicode)
     # The hub keeps only the id; a reaction on the original knows the name and whether the emoji moves.
     reacted = next(
         (
             reaction.emoji
             for reaction in original.reactions
-            if isinstance(reaction.emoji, hikari.CustomEmoji) and reaction.emoji.id == plus.custom_id
+            if isinstance(reaction.emoji, hikari.CustomEmoji) and reaction.emoji.id == first.custom_id
         ),
         None,
     )
-    return reacted or hikari.CustomEmoji(id=hikari.Snowflake(plus.custom_id), name="e", is_animated=False)
+    return reacted or hikari.CustomEmoji(id=hikari.Snowflake(first.custom_id), name="e", is_animated=False)
 
 
 def settings_not_built_yet(config: Config) -> list[str]:
@@ -187,7 +203,6 @@ def settings_not_built_yet(config: Config) -> list[str]:
         "show_reply": not settings.show_reply,
         "reupload_attachments": settings.reupload_attachments,
         "links_as_text": settings.links_as_text,
-        "react_on_post": settings.react_on_post not in (REACT_ON_POST_UNSPECIFIED, REACT_ON_POST_UPVOTE),
         "tiers": bool(config.tiers),
     }
     return [name for name, differs in differing.items() if differs]

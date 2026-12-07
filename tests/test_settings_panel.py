@@ -18,6 +18,8 @@ from librebots.starboard.v1.starboard_pb2 import (
 )
 from settings_bot import (
     AVATAR,
+    BEHAVIOUR_HEADER,
+    BEHAVIOUR_ICON,
     BOARD_HEADER,
     BOARD_ICON,
     BUTTON_ICONS,
@@ -45,12 +47,19 @@ from settings_bot import (
 )
 
 PARTY = hikari.Snowflake(400)
-AREAS = [f"{BOARD_ICON} Board", f"{COUNTING_ICON} Counting", f"{EMOJIS_ICON} Emojis", f"{LANGUAGE_ICON} Language"]
+AREAS = [
+    f"{BOARD_ICON} Board",
+    f"{COUNTING_ICON} Counting",
+    f"{EMOJIS_ICON} Emojis",
+    f"{BEHAVIOUR_ICON} Behaviour",
+    f"{LANGUAGE_ICON} Language",
+]
 OVERVIEW = [
     OVERVIEW_HEADER,
     f"### {BOARD_ICON} Board\nNo channel yet · {OFF_ICON} Off",
     f"### {COUNTING_ICON} Counting\n3 needed · removed at 2",
     f"### {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus none",
+    f"### {BEHAVIOUR_ICON} Behaviour\nEdits: On · Deletions: On · Deleted post: Freeze · Reactions: Plus",
     f"### {LANGUAGE_ICON} Language\n🇺🇸 English",
 ]
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
@@ -113,7 +122,7 @@ async def test_overview_shows_every_area(bot: SettingsBot, hub: FakeHub) -> None
     assert [
         (screen.sections[area]["label"], screen.sections[area]["style"], screen.sections[area]["emoji"])
         for area in AREAS
-    ] == [("Open", hikari.ButtonStyle.SECONDARY, BUTTON_ICONS["open"])] * 4
+    ] == [("Open", hikari.ButtonStyle.SECONDARY, BUTTON_ICONS["open"])] * 5
     assert screen.kinds[:2] == [hikari.ComponentType.SECTION, hikari.ComponentType.SEPARATOR]
     assert screen.rows == []
     assert len(configs.reads) == 1
@@ -147,6 +156,7 @@ async def test_overview_shows_the_stored_values(bot: SettingsBot, hub: FakeHub) 
         f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
         f"### {COUNTING_ICON} Counting\n5 needed · removed at 1",
         f"### {EMOJIS_ICON} Emojis\nPlus ⭐ <:party:400> · Minus 👎",
+        f"### {BEHAVIOUR_ICON} Behaviour\nEdits: Off · Deletions: Off · Deleted post: Nothing · Reactions: Plus",
         f"### {LANGUAGE_ICON} Language\n🇩🇪 Deutsch",
     ]
 
@@ -164,7 +174,7 @@ async def test_overview_warns_about_missing_permissions(bot: SettingsBot, hub: F
     ]
 
 
-async def test_overview_leaves_room_for_three_more_areas(bot: SettingsBot, hub: FakeHub) -> None:
+async def test_overview_leaves_room_for_two_more_areas(bot: SettingsBot, hub: FakeHub) -> None:
     configs, guilds, _ = hub
     stored(
         configs,
@@ -179,7 +189,7 @@ async def test_overview_leaves_room_for_three_more_areas(bot: SettingsBot, hub: 
 
     assert f"> {WARNING_ICON}" in screen.texts[2]
     # An area takes a section, its text and its button.
-    assert screen.size + 3 * 3 <= 40
+    assert screen.size + 2 * 3 <= 40
 
 
 @pytest.mark.parametrize(
@@ -202,6 +212,12 @@ async def test_overview_leaves_room_for_three_more_areas(bot: SettingsBot, hub: 
             [["Back to overview"]],
         ),
         (f"{EMOJIS_ICON} Emojis", EMOJIS_HEADER, {"Plus": "Change emojis"}, [["Back to overview"]]),
+        (
+            f"{BEHAVIOUR_ICON} Behaviour",
+            BEHAVIOUR_HEADER,
+            {"Follow edits": "On", "Follow deletions": "On"},
+            [["Choose what happens to deleted posts"], ["Choose my reactions on posts"], ["Back to overview"]],
+        ),
         (f"{LANGUAGE_ICON} Language", LANGUAGE_HEADER, {}, [["Choose a language"], ["Back to overview"]]),
     ],
 )
@@ -754,6 +770,8 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
         f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} An",
         f"### {COUNTING_ICON} Zählen\n4 nötig · entfernt bei 1",
         f"### {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus keine",
+        f"### {BEHAVIOUR_ICON} Verhalten\n"
+        "Bearbeitungen: Aus · Löschungen: Aus · Gelöschter Post: Nichts · Reaktionen: Plus",
         f"### {LANGUAGE_ICON} Sprache\n🇺🇸 English",
     ]
     assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"

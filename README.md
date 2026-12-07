@@ -24,13 +24,16 @@ Members who may manage a server change the starboard with `/settings`:
   author's own reactions count, and whether messages from bots can come to the board
 - `/settings emojis`: the emojis that count for (`plus`) and against (`minus`) a message, at most 10 together;
   single letters such as 🇦 count too
+- `/settings behaviour`: whether posts follow edits and deletions of their messages, what happens when someone
+  deletes a post by hand (nothing, post it again, freeze the message or mark it as removed by a moderator), and
+  whether the bot reacts on its new posts with the first plus emoji, the first plus and minus emojis, or not at all
 - `/settings language`: the language the bot writes in on the server, also in its posts
 - `/settings reset`: switches the starboard off and deletes its settings
 
-`overview`, `board`, `counting` and `emojis` open the settings panel, visible only to the one who used the command:
-an overview, and a page per area with menus and buttons that change its values at once. With options, `board`,
-`counting` and `emojis` change what the options name first and open the panel on their page. Without options,
-`language` shows the current language. The bot also offers `/info` and `/privacy`.
+`overview`, `board`, `counting`, `emojis` and `behaviour` open the settings panel, visible only to the one who used
+the command: an overview, and a page per area with menus and buttons that change its values at once. With options,
+`board`, `counting` and `emojis` change what the options name first and open the panel on their page. Without
+options, `language` shows the current language. The bot also offers `/info` and `/privacy`.
 
 The bot's status changes every minute. After kit's server count and version it shows how many messages are on
 starboards, how many stars they have together and how many servers have a starboard switched on, each from the hub and
