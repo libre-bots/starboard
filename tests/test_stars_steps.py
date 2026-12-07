@@ -6,6 +6,7 @@ from typing import Any
 
 import hikari
 import pytest
+from hub_fakes import FakeEntryService
 from librebots.starboard.v1.starboard_pb2 import (
     ACTION_CREATE,
     ACTION_DELETE,
@@ -858,30 +859,25 @@ async def test_a_post_whose_stars_cannot_count_is_not_posted_again(
     assert entries.confirmations == []
 
 
-@pytest.mark.parametrize(
-    "answer",
-    [
-        ReportStarsResponse(action=ACTION_CREATE, claim_token=77),
-        ReportStarsResponse(action=ACTION_MOVE, claim_token=78, old_post=Post(channel_id=OLD_BOARD, message_id=POST)),
-    ],
-    ids=["create", "move"],
-)
+def delete_once_reported(discord: Discord, entries: FakeEntryService) -> None:
+    fetch = discord.rest.fetch_message.side_effect
+
+    async def fetch_until_reported(channel_id: int, message_id: int) -> hikari.Message:
+        if message_id == ORIGINAL and entries.reports:
+            discord.messages.pop(ORIGINAL, None)
+        return await fetch(channel_id, message_id)
+
+    discord.rest.fetch_message.side_effect = fetch_until_reported
+
+
 @pytest.mark.parametrize("sync_deletes", [True, False])
-async def test_an_original_deleted_while_it_is_reported_gets_no_new_post(
-    engine: Engine, starred: Discord, stars_hub: StarsHub, answer: ReportStarsResponse, sync_deletes: bool
+async def test_an_original_deleted_while_it_is_reported_gets_no_first_post(
+    engine: Engine, starred: Discord, stars_hub: StarsHub, sync_deletes: bool
 ) -> None:
     entries, _, _ = stars_hub
     engine.configs[GUILD] = board_config(sync_deletes=sync_deletes)
-    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
-    entries.answers.append(answer)
-    fetch = starred.rest.fetch_message.side_effect
-
-    async def delete_once_reported(channel_id: int, message_id: int) -> hikari.Message:
-        if message_id == ORIGINAL and entries.reports:
-            starred.messages.pop(ORIGINAL, None)
-        return await fetch(channel_id, message_id)
-
-    starred.rest.fetch_message.side_effect = delete_once_reported
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+    delete_once_reported(starred, entries)
 
     assert await engine.stars.count_report_and_act(EVENT) is None
 
@@ -889,6 +885,50 @@ async def test_an_original_deleted_while_it_is_reported_gets_no_new_post(
     starred.rest.create_message.assert_not_awaited()
     assert entries.confirmations == []
     assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=sync_deletes)]
+
+
+MOVED = ReportStarsResponse(action=ACTION_MOVE, claim_token=78, old_post=Post(channel_id=OLD_BOARD, message_id=POST))
+
+
+async def test_a_post_moved_while_its_original_is_deleted_goes_with_sync_deletes_on(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.answers.append(MOVED)
+    delete_once_reported(starred, entries)
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    starred.rest.delete_message.assert_awaited_once_with(OLD_BOARD, POST)
+    starred.rest.create_message.assert_not_awaited()
+    assert entries.confirmations == []
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=True)]
+
+
+async def test_a_post_moved_while_its_original_is_deleted_stays_with_sync_deletes_off(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(sync_deletes=False)
+    starred.add(message(POST, OLD_BOARD, user(ME, "librestarboard", bot=True), ""))
+    entries.answers.append(MOVED)
+    delete_once_reported(starred, entries)
+
+    assert await engine.stars.count_report_and_act(EVENT) is None
+
+    starred.rest.delete_message.assert_awaited_once_with(OLD_BOARD, POST)
+    ((board, post),) = starred.sent_posts()
+    assert board == BOARD
+    assert post.count_line.startswith(f"{STAR} **3** | ")
+    sent = max(starred.messages)
+    assert entries.confirmations == [
+        ConfirmPostRequest(
+            guild_id=GUILD, message_id=ORIGINAL, claim_token=78, post=Post(channel_id=BOARD, message_id=sent)
+        )
+    ]
+    assert entries.removals == [RemoveEntryRequest(guild_id=GUILD, message_id=ORIGINAL, delete_post=False)]
+    assert sent in starred.messages
 
 
 async def test_an_age_restricted_original_is_not_posted_again_on_a_board_that_is_not(

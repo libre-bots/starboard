@@ -223,7 +223,8 @@ class StarsToPosts:
     ) -> bool:
         """Do what `ReportStars` answered; true when the message has to be counted again.
 
-        Before a new post the original is read again; one that is gone by then is handled as deleted.
+        Before a new post the original is read again; one that is gone by then is handled as deleted. A moved post
+        still goes out, from the original as read before, while the guild does not sync deletions.
         """
         match answer.action:
             case Action.ACTION_CREATE | Action.ACTION_MOVE:
@@ -236,6 +237,9 @@ class StarsToPosts:
                 # A deletion routed while the report was not committed yet found no entry and was dropped.
                 current = await self._fetch_message_or_none(original.channel_id, original.id)
                 if current is None:
+                    if answer.action == Action.ACTION_MOVE and not config.settings.sync_deletes:
+                        # Without sync deletes a deleted original keeps its post, so the moved one still goes out.
+                        await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts)
                     await self.remove_entry(guild_id, original.id, config.settings.sync_deletes)
                     return False
                 return await self.send_and_confirm_post(guild_id, answer.claim_token, config, current, counts)
