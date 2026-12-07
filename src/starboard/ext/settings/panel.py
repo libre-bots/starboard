@@ -129,9 +129,7 @@ class Panel(risa.View):
                 }
                 return overview_page(
                     config,
-                    self.custom_emojis,
                     self.missing,
-                    self.language,
                     self.avatar,
                     catalog,
                     icons,

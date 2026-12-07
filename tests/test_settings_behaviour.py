@@ -295,13 +295,11 @@ async def test_a_hub_refusal_leaves_the_behaviour_unchanged(bot: SettingsBot, hu
     assert configs.configs[GUILD].settings.react_on_post == REACT_ON_POST_UPVOTE
 
 
-async def test_the_overview_shows_a_changed_behaviour(bot: SettingsBot) -> None:
+async def test_a_changed_behaviour_shows_when_the_page_opens_again(bot: SettingsBot) -> None:
     behaviour = await bot.command("behaviour")
     await bot.click(behaviour, DELETED_POSTS, "ON_POST_DELETED_REPOST")
-
     await bot.click(bot.updated_screen(), "Back to overview")
 
-    assert (
-        f"### {BEHAVIOUR_ICON} Behaviour\nEdits: On · Deletions: On · Deleted post: Post again · Reactions: Plus"
-        in bot.updated_screen().texts
-    )
+    await bot.click(bot.updated_screen(), f"{BEHAVIOUR_ICON} Behaviour")
+
+    assert picked(bot.updated_screen(), DELETED_POSTS) == ["Post again"]

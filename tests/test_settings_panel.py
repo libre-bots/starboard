@@ -32,9 +32,7 @@ from settings_bot import (
     GUILD,
     LANGUAGE_HEADER,
     LANGUAGE_ICON,
-    OFF_ICON,
     OFF_SWITCH,
-    ON_ICON,
     ON_SWITCH,
     OVERVIEW_HEADER,
     STARBOARD,
@@ -56,11 +54,11 @@ AREAS = [
 ]
 OVERVIEW = [
     OVERVIEW_HEADER,
-    f"### {BOARD_ICON} Board\nNo channel yet · {OFF_ICON} Off",
-    f"### {COUNTING_ICON} Counting\n3 needed · removed at 2",
-    f"### {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus none",
-    f"### {BEHAVIOUR_ICON} Behaviour\nEdits: On · Deletions: On · Deleted post: Freeze · Reactions: Plus",
-    f"### {LANGUAGE_ICON} Language\n🇺🇸 English",
+    f"### {BOARD_ICON} Board\n-# Where starred messages are posted, and whether the board is on.",
+    f"### {COUNTING_ICON} Counting\n-# How many reactions bring a message to the board, and which ones count.",
+    f"### {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message.",
+    f"### {BEHAVIOUR_ICON} Behaviour\n-# How posts follow their messages, and how I react to them.",
+    f"### {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see.",
 ]
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
 NUMBER_NOT_ACCEPTED = [
@@ -138,27 +136,21 @@ async def test_overview_goes_without_the_avatar_before_the_gateway_is_ready(bot:
     assert list(screen.sections) == AREAS
 
 
-async def test_overview_shows_the_stored_values(bot: SettingsBot, hub: FakeHub) -> None:
+async def test_overview_names_the_areas_without_their_values(bot: SettingsBot, hub: FakeHub) -> None:
     configs, guilds, _ = hub
     stored(
         configs,
         Settings(guild_id=GUILD, enabled=True, channel_id=CHANNEL, required=5, remove_at=1),
         up("⭐"),
         up(PARTY),
+        up(402),
         down("👎"),
     )
     guilds.locales[GUILD] = "de"
 
     screen = await bot.command("overview")
 
-    assert screen.texts == [
-        OVERVIEW_HEADER,
-        f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
-        f"### {COUNTING_ICON} Counting\n5 needed · removed at 1",
-        f"### {EMOJIS_ICON} Emojis\nPlus ⭐ <:party:400> · Minus 👎",
-        f"### {BEHAVIOUR_ICON} Behaviour\nEdits: Off · Deletions: Off · Deleted post: Nothing · Reactions: Plus",
-        f"### {LANGUAGE_ICON} Language\n🇩🇪 Deutsch",
-    ]
+    assert screen.texts == OVERVIEW
 
 
 async def test_overview_warns_about_missing_permissions(bot: SettingsBot, hub: FakeHub) -> None:
@@ -169,7 +161,7 @@ async def test_overview_warns_about_missing_permissions(bot: SettingsBot, hub: F
     screen = await bot.command("overview")
 
     assert screen.texts[1:3] == [
-        f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} On",
+        OVERVIEW[1],
         f"> {WARNING_ICON} **I'm missing permissions in <#200>**\n> Attach Files",
     ]
 
@@ -699,7 +691,9 @@ async def test_language_select_writes_the_locale_and_the_next_page_speaks_it(bot
     assert language.texts[1] == "### Server language"
     assert [option["default"] for option in language.selects["Choose a language"]["options"]] == [True, False]
     await bot.click(language, "Back to overview")
-    assert bot.updated_screen().texts[-1] == f"### {LANGUAGE_ICON} Language\n🇩🇪 Deutsch"
+    await bot.click(bot.updated_screen(), f"{LANGUAGE_ICON} Language")
+    reopened = bot.updated_screen().selects["Choose a language"]["options"]
+    assert [option["default"] for option in reopened] == [True, False]
 
 
 async def test_language_select_reports_an_unknown_guild_and_tries_again(bot: SettingsBot, hub: FakeHub) -> None:
@@ -767,12 +761,11 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
     assert overview.texts == [
         "# Starboard-Einstellungen\n-# So arbeitet das Starboard auf diesem Server. "
         "Öffne einen Bereich, um ihn zu ändern.",
-        f"### {BOARD_ICON} Board\n<#200> · {ON_ICON} An",
-        f"### {COUNTING_ICON} Zählen\n4 nötig · entfernt bei 1",
-        f"### {EMOJIS_ICON} Emojis\nPlus ⭐ · Minus keine",
-        f"### {BEHAVIOUR_ICON} Verhalten\n"
-        "Bearbeitungen: Aus · Löschungen: Aus · Gelöschter Post: Nichts · Reaktionen: Plus",
-        f"### {LANGUAGE_ICON} Sprache\n🇺🇸 English",
+        f"### {BOARD_ICON} Board\n-# Wohin die Nachrichten mit Sternen kommen und ob das Board an ist.",
+        f"### {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
+        f"### {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
+        f"### {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
+        f"### {LANGUAGE_ICON} Sprache\n-# Die Sprache, in der ich Nachrichten schreibe, die alle auf dem Server sehen.",
     ]
     assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"
     assert counting.texts == [
@@ -792,13 +785,14 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
     assert [field["label"] for field in modal.fields] == ["Nötige Reaktionen", "Post entfernt bei"]
 
 
-async def test_overview_names_deleted_emojis_by_id(bot: SettingsBot, hub: FakeHub) -> None:
+async def test_the_emojis_page_from_the_overview_names_deleted_emojis_by_id(bot: SettingsBot, hub: FakeHub) -> None:
     configs, _, _ = hub
     stored(configs, Settings(guild_id=GUILD, required=3), up(402), up("⭐"), down("👎"))
+    overview = await bot.command("overview")
 
-    screen = await bot.command("overview")
+    await bot.click(overview, f"{EMOJIS_ICON} Emojis")
 
-    assert screen.texts[3] == f"### {EMOJIS_ICON} Emojis\nPlus ⭐ `402` (deleted) · Minus 👎"
+    assert bot.updated_screen().texts[1] == "### Plus\n-# Count for a message\n> # ⭐\n> -# `402` (deleted)"
 
 
 async def test_emojis_modal_keeps_a_deleted_emoji_as_its_id(bot: SettingsBot, hub: FakeHub) -> None:

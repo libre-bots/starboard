@@ -188,9 +188,6 @@ starboard-overview =
     .title = Starboard-Einstellungen
     .subtitle = So arbeitet das Starboard auf diesem Server. Öffne einen Bereich, um ihn zu ändern.
     .open = Öffnen
-    .counting = { $required } nötig · entfernt bei { $remove_at }
-    .emojis = Plus { $plus } · Minus { $minus }
-    .behaviour = Bearbeitungen: { $edits } · Löschungen: { $deletions } · Gelöschter Post: { $deleted_post } · Reaktionen: { $reactions }
 
 starboard-panel =
     .back = Zurück zur Übersicht

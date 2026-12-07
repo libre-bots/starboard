@@ -28,12 +28,12 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
 
     assert screen.texts == [
         OVERVIEW_HEADER,
-        "### Board\n<#200> · On",
+        "### Board\n-# Where starred messages are posted, and whether the board is on.",
         f"> **I'm missing permissions in <#200>**\n> {ALL_FIVE}",
-        "### Counting\n3 needed · removed at 2",
-        "### Emojis\nPlus ⭐ · Minus none",
-        "### Behaviour\nEdits: Off · Deletions: Off · Deleted post: Nothing · Reactions: Plus",
-        "### Language\n🇺🇸 English",
+        "### Counting\n-# How many reactions bring a message to the board, and which ones count.",
+        "### Emojis\n-# The reactions that count for or against a message.",
+        "### Behaviour\n-# How posts follow their messages, and how I react to them.",
+        "### Language\n-# The language I use for messages everyone on the server can see.",
     ]
     assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 5
 

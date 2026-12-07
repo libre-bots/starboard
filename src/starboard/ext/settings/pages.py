@@ -135,9 +135,7 @@ def explain_refused_setting(
 
 def overview_page(
     config: Config,
-    known: Mapping[int, hikari.CustomEmoji],
     missing: Sequence[hikari.Permissions],
-    language: str,
     avatar: str | None,
     catalog: Catalog,
     icons: ApplicationEmojis,
@@ -145,34 +143,6 @@ def overview_page(
     accent: int,
     opens: Mapping[Page, ui.Button],
 ) -> ui.Container:
-    settings = config.settings
-    channel = f"<#{settings.channel_id}>" if settings.channel_id else catalog.text(locale, "starboard-board.no-channel")
-    remove_at = settings.remove_at if settings.HasField("remove_at") else settings.required - 1
-    none = catalog.text(locale, "starboard-emojis.none")
-    shown = [shown_emojis(config, kind, known, catalog, locale) for kind in (EMOJI_KIND_UP, EMOJI_KIND_DOWN)]
-    plus, minus = (" ".join([*drawn, *deleted]) or none for drawn, deleted in shown)
-    flag, name = catalog.text(language, "starboard-language.flag"), catalog.text(language, "kit-language-name")
-    state = with_icon(icons.markup("toggle_off"), catalog.text(locale, "starboard-state.off"))
-    if settings.enabled:
-        state = with_icon(icons.markup("toggle_on"), catalog.text(locale, "starboard-state.on"))
-    on_post_deleted, react_on_post = followed_behaviour(settings)
-    summaries = {
-        Page.BOARD: f"{channel} · {state}",
-        Page.COUNTING: catalog.text(
-            locale, "starboard-overview.counting", required=settings.required, remove_at=remove_at
-        ),
-        Page.EMOJIS: catalog.text(locale, "starboard-overview.emojis", plus=plus, minus=minus),
-        Page.BEHAVIOUR: catalog.text(
-            locale,
-            "starboard-overview.behaviour",
-            edits=catalog.text(locale, "starboard-state.on" if settings.sync_edits else "starboard-state.off"),
-            deletions=catalog.text(locale, "starboard-state.on" if settings.sync_deletes else "starboard-state.off"),
-            deleted_post=catalog.text(locale, ON_POST_DELETED[on_post_deleted]),
-            reactions=catalog.text(locale, REACT_ON_POST[react_on_post]),
-        ),
-        Page.LANGUAGE: f"{flag} {name}",
-    }
-
     title, subtitle = (
         catalog.text(locale, "starboard-overview.title"),
         catalog.text(locale, "starboard-overview.subtitle"),
@@ -184,9 +154,10 @@ def overview_page(
     ]
     for page, key in _AREAS.items():
         area = with_icon(icons.markup(page.value), catalog.text(locale, f"{key}.title"))
-        children.append(ui.Section(_labelled_value(area, summaries[page]), accessory=opens[page]))
+        about = catalog.text(locale, f"{key}.subtitle")
+        children.append(ui.Section(ui.TextDisplay(f"### {area}\n-# {about}"), accessory=opens[page]))
         if page is Page.BOARD and missing:
-            children.append(_missing_permissions_warning(settings.channel_id, missing, catalog, icons, locale))
+            children.append(_missing_permissions_warning(config.settings.channel_id, missing, catalog, icons, locale))
     return ui.Container(*children, accent_color=accent)
 
 
