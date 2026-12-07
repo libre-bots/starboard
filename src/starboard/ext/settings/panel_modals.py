@@ -77,7 +77,7 @@ async def change_counting_after_the_modal(
         await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
         return
     panel = Panel(page=Page.COUNTING, guild_id=guild_id, locale=str(locale))
-    await interaction.edit_initial_response(**await views.build(panel))
+    await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
 
 
 async def change_emojis_after_the_modal(
@@ -116,7 +116,7 @@ async def change_emojis_after_the_modal(
         await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
         return
     panel = Panel(page=Page.EMOJIS, guild_id=guild_id, locale=str(locale))
-    await interaction.edit_initial_response(**await views.build(panel))
+    await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
 
 
 async def change_limits_after_the_modal(
@@ -181,4 +181,21 @@ async def change_limits_after_the_modal(
         await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
         return
     panel = Panel(page=Page.POST, guild_id=guild_id, locale=str(locale))
-    await interaction.edit_initial_response(**await views.build(panel))
+    await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
+
+
+async def _show_the_page_again(
+    interaction: hikari.ModalInteraction,
+    views: risa.Client,
+    panel: Panel,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+) -> None:
+    try:
+        page = await views.build(panel)
+    except HubUnavailableError:
+        refused = refusal(catalog, icons, locale, "kit-error-hub", hint=None)
+        await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
+        return
+    await interaction.edit_initial_response(**page)

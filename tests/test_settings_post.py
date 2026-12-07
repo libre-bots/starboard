@@ -437,6 +437,21 @@ async def test_limits_modal_says_when_the_hub_is_out_of_reach(bot: SettingsBot, 
     ]
 
 
+async def test_limits_modal_says_when_the_hub_is_gone_before_the_page_is_shown_again(
+    bot: SettingsBot, hub: FakeHub
+) -> None:
+    configs, _, _ = hub
+    modal = Modal(await bot.click(await bot.command("post"), "Text length"))
+    configs.unreadable = True
+
+    submitted = await bot.submit(modal, "1000", "4", "4")
+
+    assert refused(submitted).texts == [
+        f"### {ERROR_ICON} Not reachable right now",
+        "I can't reach my data at the moment. Try again in a minute.",
+    ]
+
+
 async def test_the_limits_modal_is_a_new_one_when_the_limits_changed(bot: SettingsBot, hub: FakeHub) -> None:
     configs, _, _ = hub
     before = Modal(await bot.click(await bot.command("post"), "Text length"))

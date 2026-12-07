@@ -39,6 +39,7 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         self.unregistered: set[int] = set()
         self.refusal: str | None = None
         self.unavailable = False
+        self.unreadable = False
 
     async def WatchConfig(
         self,
@@ -61,6 +62,8 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         context: grpc.aio.ServicerContext[starboard_pb2.GetConfigRequest, Awaitable[starboard_pb2.GetConfigResponse]],
     ) -> starboard_pb2.GetConfigResponse:
         self.reads.append(request)
+        if self.unreadable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
         if request.guild_id in self.unregistered:
             self.unregistered.discard(request.guild_id)
             await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
