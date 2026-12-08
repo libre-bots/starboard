@@ -297,7 +297,7 @@ starboard-error-limit = Das ist mehr, als das Starboard fasst: höchstens 10 Emo
 
 starboard-post =
     .title = Post
-    .subtitle = Wie ein Post aussieht: Kopie oder Weiterleitung, Name des Autors, Link, Vorschauen und Grenzen.
+    .subtitle = Wie Posts aussehen: Kopie oder Weiterleitung, Name, Link, Grenzen.
     .jump = Zur Nachricht springen
     .avatar = Avatar von { $author }
     .reply = Antwort auf { $author }

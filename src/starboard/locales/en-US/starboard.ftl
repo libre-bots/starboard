@@ -297,7 +297,7 @@ starboard-error-limit = That's more than the starboard can hold: at most 10 emoj
 
 starboard-post =
     .title = Post
-    .subtitle = How a post looks: copy or forward, the author's name, the link, previews and limits.
+    .subtitle = How posts look: copy or forward, name, link and limits.
     .jump = Jump to message
     .avatar = { $author }'s avatar
     .reply = Replying to { $author }

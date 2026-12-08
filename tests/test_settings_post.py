@@ -160,8 +160,7 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
     screen = await bot.command("post", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        f"# {POST_ICON} Post\n-# Wie ein Post aussieht: Kopie oder Weiterleitung, Name des Autors, Link, "
-        "Vorschauen und Grenzen.",
+        f"# {POST_ICON} Post\n-# Wie Posts aussehen: Kopie oder Weiterleitung, Name, Link, Grenzen.",
         "### Art der Posts\n-# Wie ich eine Nachricht auf das Board bringe: als Kopie, die ich baue, oder als "
         "Discord-Weiterleitung.",
         "### Name des Autors\n-# Welchen der Namen des Autors der Post zeigt.",
