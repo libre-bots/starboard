@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Sequence
+from typing import cast
 
 import aiohttp
 import hikari
@@ -50,22 +51,55 @@ FILES = [
     attachment(4, "SPOILER_notes.txt", "text/plain"),
 ]
 UPLOADED = {
-    "cat.png": b"data of cat.png",
-    "SPOILER_dog.jpg": b"data of SPOILER_dog.jpg",
-    "report.pdf": b"data of report.pdf",
-    "SPOILER_notes.txt": b"data of SPOILER_notes.txt",
+    "1-cat.png": b"data of cat.png",
+    "SPOILER_2-dog.jpg": b"data of SPOILER_dog.jpg",
+    "3-report.pdf": b"data of report.pdf",
+    "SPOILER_4-notes.txt": b"data of SPOILER_notes.txt",
 }
-GALLERY = ["attachment://cat.png", "attachment://SPOILER_dog.jpg"]
-ATTACHED = [("attachment://report.pdf", False), ("attachment://SPOILER_notes.txt", True)]
+GALLERY = ["attachment://1-cat.png", "attachment://SPOILER_2-dog.jpg"]
+ATTACHED = [("attachment://3-report.pdf", False), ("attachment://SPOILER_4-notes.txt", True)]
 
 
-def starred_with(discord: Discord, files: list[dict[str, Any]]) -> None:
+def cdn_url(number: int, filename: str, channel_id: int = BOARD) -> str:
+    return f"https://cdn.discordapp.com/attachments/{channel_id}/{number}/{filename}?ex=1&is=2&hm=3"
+
+
+def starred_with(discord: Discord, files: Sequence[dict[str, object]]) -> None:
     discord.add(message(attachments=files))
     discord.react(ORIGINAL, STAR, *(user(number, f"person{number}") for number in range(1, 4)))
 
 
-def post_holding(discord: Discord, files: list[dict[str, Any]], channel_id: int = BOARD) -> None:
-    discord.add(message(POST, channel_id, user(ME, "librestarboard", bot=True), "", attachments=files))
+def post_holding(
+    discord: Discord,
+    *,
+    shown: Sequence[str] = (),
+    attached: Sequence[str] = (),
+    listed: Sequence[dict[str, object]] = (),
+    channel_id: int = BOARD,
+) -> None:
+    """A post in `channel_id` whose gallery shows the URLs `shown`, with files for the URLs `attached`, and whose
+    attachments list holds `listed`, as Discord returns a Components V2 message."""
+    children: list[dict[str, object]] = [{"type": hikari.ComponentType.TEXT_DISPLAY, "id": 2, "content": "**Alice**"}]
+    if shown:
+        children.append(
+            {"type": hikari.ComponentType.MEDIA_GALLERY, "id": 3, "items": [{"media": {"url": url}} for url in shown]}
+        )
+    children.extend(
+        {"type": hikari.ComponentType.FILE, "id": 4 + index, "file": {"url": url}, "spoiler": False}
+        for index, url in enumerate(attached)
+    )
+    container = {"type": hikari.ComponentType.CONTAINER, "id": 1, "components": children}
+    discord.add(
+        message(
+            POST,
+            channel_id,
+            user(ME, "librestarboard", bot=True),
+            "",
+            attachments=list(listed),
+            components=[container],
+            flags=hikari.MessageFlag.IS_COMPONENTS_V2,
+        )
+    )
 
 
 def entry_with_post() -> Entry:
@@ -78,9 +112,24 @@ def entry_with_post() -> Entry:
     )
 
 
-def edit_attachments(discord: Discord) -> Any:
+def edit_attachments(discord: Discord) -> Sequence[hikari.Attachment] | hikari.UndefinedType | None:
     (edit,) = discord.rest.edit_message.await_args_list
-    return edit.kwargs.get("attachments", hikari.UNDEFINED)
+    attachments: object = edit.kwargs.get("attachments", hikari.UNDEFINED)
+    if attachments is None or isinstance(attachments, hikari.UndefinedType):
+        return attachments
+    assert isinstance(attachments, list)
+    kept: list[hikari.Attachment] = []
+    for retained in cast(list[object], attachments):
+        assert isinstance(retained, hikari.Attachment)
+        kept.append(retained)
+    return kept
+
+
+def kept_ids(discord: Discord) -> list[tuple[int, str]]:
+    kept = edit_attachments(discord)
+    assert kept is not None
+    assert not isinstance(kept, hikari.UndefinedType)
+    return [(int(retained.id), retained.filename) for retained in kept]
 
 
 @pytest.fixture
@@ -112,33 +161,39 @@ async def test_a_new_post_sends_the_attachments_as_its_own_files(
 
 
 @pytest.mark.parametrize(
-    ("tier", "uploaded"),
+    ("tier", "size", "uploaded"),
     [
-        (None, ["small.png", "ten.png"]),
-        (hikari.GuildPremiumTier.NONE, ["small.png", "ten.png"]),
-        (hikari.GuildPremiumTier.TIER_1, ["small.png", "ten.png"]),
-        (hikari.GuildPremiumTier.TIER_2, ["small.png", "ten.png", "eleven.png", "twenty.mp4"]),
-        (hikari.GuildPremiumTier.TIER_3, ["small.png", "ten.png", "eleven.png", "twenty.mp4", "sixty.zip"]),
+        (None, 20 * MIB, True),
+        (None, 20 * MIB + 1, False),
+        (hikari.GuildPremiumTier.NONE, 20 * MIB, True),
+        (hikari.GuildPremiumTier.NONE, 20 * MIB + 1, False),
+        (hikari.GuildPremiumTier.TIER_1, 20 * MIB + 1, False),
+        (hikari.GuildPremiumTier.TIER_2, 22 * MIB, True),
+        (hikari.GuildPremiumTier.TIER_3, 24 * MIB, True),
+        (hikari.GuildPremiumTier.TIER_3, 24 * MIB + 1, False),
     ],
-    ids=["not-cached", "none", "tier-1", "tier-2", "tier-3"],
+    ids=[
+        "not-cached",
+        "not-cached-above",
+        "none",
+        "none-above",
+        "tier-1-above",
+        "tier-2",
+        "tier-3-request-budget",
+        "tier-3-above-request-budget",
+    ],
 )
-async def test_uploads_only_what_the_guilds_boost_tier_allows_and_links_the_rest(
+async def test_uploads_a_file_only_within_the_guilds_upload_limit(
     engine: Engine,
     discord: Discord,
     stars_hub: StarsHub,
     tier: hikari.GuildPremiumTier | None,
-    uploaded: list[str],
+    size: int,
+    uploaded: bool,
 ) -> None:
     entries, _, _ = stars_hub
     engine.configs[GUILD] = board_config(reupload_attachments=True)
-    files = [
-        attachment(1, "small.png", "image/png"),
-        attachment(2, "ten.png", "image/png", size=10 * MIB),
-        attachment(3, "eleven.png", "image/png", size=10 * MIB + 1),
-        attachment(4, "twenty.mp4", "video/mp4", size=20 * MIB),
-        attachment(5, "sixty.zip", "application/zip", size=60 * MIB),
-        attachment(6, "huge.zip", "application/zip", size=101 * MIB),
-    ]
+    files = [attachment(1, "clip.mp4", "video/mp4", size=size), attachment(2, "data.zip", "application/zip", size=size)]
     starred_with(discord, files)
     if tier is None:
         discord.cache.get_guild.return_value = None
@@ -149,15 +204,37 @@ async def test_uploads_only_what_the_guilds_boost_tier_allows_and_links_the_rest
     await engine.stars.count_report_and_act(EVENT)
 
     ((_, post),) = discord.sent_posts()
-    assert sorted(post.uploaded) == sorted(uploaded)
-    by_name = {file["filename"]: file for file in files}
+    if uploaded:
+        assert post.media == ["attachment://1-clip.mp4"]
+        assert post.uploaded == {"1-clip.mp4": b"data of clip.mp4"}
+    else:
+        assert post.media == [files[0]["url"]]
+        assert post.uploaded == {}
+    assert post.files == []
+    assert "-# 📎 data.zip" in post.texts
+
+
+async def test_files_that_would_pass_the_request_budget_stay_links(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(reupload_attachments=True)
+    files = [attachment(number, f"photo{number}.png", "image/png", size=7 * MIB) for number in range(1, 5)]
+    files.append(attachment(5, "notes.txt", "text/plain", size=1000))
+    starred_with(discord, files)
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    ((_, post),) = discord.sent_posts()
+    assert engine.downloads.ids == [1, 2, 3, 5]
     assert post.media == [
-        f"attachment://{name}" if name in uploaded else by_name[name]["url"]
-        for name in ("small.png", "ten.png", "eleven.png", "twenty.mp4")
+        "attachment://1-photo1.png",
+        "attachment://2-photo2.png",
+        "attachment://3-photo3.png",
+        files[3]["url"],
     ]
-    linked = [name for name in ("sixty.zip", "huge.zip") if name not in uploaded]
-    assert post.files == [(f"attachment://{name}", False) for name in ("sixty.zip", "huge.zip") if name in uploaded]
-    assert f"-# 📎 {' · '.join(linked)}" in post.texts
+    assert post.files == [("attachment://5-notes.txt", False)]
 
 
 async def test_a_failed_download_shows_the_attachment_by_its_link(
@@ -165,7 +242,7 @@ async def test_a_failed_download_shows_the_attachment_by_its_link(
 ) -> None:
     entries, _, _ = stars_hub
     engine.downloads.failing = {
-        1: hikari.NotFoundError(url=FILES[0]["url"], headers={}, raw_body="", message="Not Found"),
+        1: hikari.NotFoundError(url=cdn_url(1, "cat.png", CHANNEL), headers={}, raw_body="", message="Not Found"),
         3: aiohttp.ClientConnectionError("connection reset"),
         4: TimeoutError(),
     }
@@ -175,9 +252,9 @@ async def test_a_failed_download_shows_the_attachment_by_its_link(
         await engine.stars.count_report_and_act(EVENT)
 
     ((_, post),) = uploading.sent_posts()
-    assert post.media == [FILES[0]["url"], "attachment://SPOILER_dog.jpg"]
+    assert post.media == [FILES[0]["url"], "attachment://SPOILER_2-dog.jpg"]
     assert post.files == []
-    assert post.uploaded == {"SPOILER_dog.jpg": UPLOADED["SPOILER_dog.jpg"]}
+    assert post.uploaded == {"SPOILER_2-dog.jpg": UPLOADED["SPOILER_2-dog.jpg"]}
     assert "-# 📎 report.pdf · SPOILER\\_notes.txt" in post.texts
     for number, error in ((1, "NotFoundError"), (3, "ClientConnectionError"), (4, "TimeoutError")):
         assert (
@@ -189,26 +266,35 @@ async def test_a_failed_download_shows_the_attachment_by_its_link(
     assert len(entries.confirmations) == 1
 
 
-async def test_a_second_file_of_the_same_name_is_linked(engine: Engine, discord: Discord, stars_hub: StarsHub) -> None:
+async def test_files_of_the_same_name_upload_under_names_of_their_own(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
     entries, _, _ = stars_hub
     engine.configs[GUILD] = board_config(reupload_attachments=True)
-    files = [attachment(1, "image.png", "image/png"), attachment(2, "image.png", "image/png")]
-    starred_with(discord, files)
+    starred_with(discord, [attachment(1, "image.png", "image/png"), attachment(2, "image.png", "image/png")])
     entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
 
     await engine.stars.count_report_and_act(EVENT)
 
     ((_, post),) = discord.sent_posts()
-    assert engine.downloads.ids == [1]
-    assert post.media == ["attachment://image.png", files[1]["url"]]
+    assert post.media == ["attachment://1-image.png", "attachment://2-image.png"]
 
 
+@pytest.mark.parametrize("listed", [False, True], ids=["in-components", "in-attachments"])
 async def test_an_update_keeps_the_uploaded_files_without_downloading_them_again(
-    engine: Engine, uploading: Discord, stars_hub: StarsHub
+    engine: Engine, uploading: Discord, stars_hub: StarsHub, listed: bool
 ) -> None:
     entries, _, _ = stars_hub
-    held = [attachment(800 + int(file["id"]), file["filename"], file.get("content_type")) for file in FILES]
-    post_holding(uploading, held)
+    shown = [cdn_url(801, "1-cat.png"), cdn_url(802, "SPOILER_2-dog.jpg")]
+    attached = [cdn_url(803, "3-report.pdf"), cdn_url(804, "SPOILER_4-notes.txt")]
+    if listed:
+        names = ["1-cat.png", "SPOILER_2-dog.jpg", "3-report.pdf", "SPOILER_4-notes.txt"]
+        files = [
+            attachment(number, name, None, url=cdn_url(number, name)) for number, name in enumerate(names, start=801)
+        ]
+        post_holding(uploading, listed=files)
+    else:
+        post_holding(uploading, shown=shown, attached=attached)
     entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
 
     await engine.stars.count_report_and_act(EVENT)
@@ -216,7 +302,12 @@ async def test_an_update_keeps_the_uploaded_files_without_downloading_them_again
     ((board, post_id, post),) = uploading.edited_posts()
     assert (board, post_id) == (BOARD, POST)
     assert engine.downloads.ids == []
-    assert [int(kept.id) for kept in edit_attachments(uploading)] == [801, 802, 803, 804]
+    assert kept_ids(uploading) == [
+        (801, "1-cat.png"),
+        (802, "SPOILER_2-dog.jpg"),
+        (803, "3-report.pdf"),
+        (804, "SPOILER_4-notes.txt"),
+    ]
     assert post.media == GALLERY
     assert post.files == ATTACHED
     assert post.uploaded == {}
@@ -228,22 +319,53 @@ async def test_an_edit_that_changed_the_attachments_keeps_the_rest_and_uploads_w
 ) -> None:
     entries, _, _ = stars_hub
     engine.configs[GUILD] = board_config(reupload_attachments=True)
-    starred_with(discord, [FILES[0], FILES[2], attachment(5, "cat.png", "image/png", size=2000)])
-    post_holding(
-        discord,
-        [attachment(801, "cat.png", "image/png"), attachment(802, "gone.png", "image/png")],
-    )
+    starred_with(discord, [FILES[0], FILES[2], attachment(5, "cat.png", "image/png")])
+    post_holding(discord, shown=[cdn_url(801, "1-cat.png"), cdn_url(802, "9-gone.png")])
     entries.entries.append(entry_with_post())
     entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
 
     assert await engine.stars.run_step(EDITED) is None
 
     ((_, _, post),) = discord.edited_posts()
-    assert engine.downloads.ids == [3]
-    assert [int(kept.id) for kept in edit_attachments(discord)] == [801]
-    assert post.media == ["attachment://cat.png", "https://cdn.discordapp.com/attachments/200/5/cat.png?ex=1&is=2&hm=3"]
-    assert post.files == [("attachment://report.pdf", False)]
-    assert post.uploaded == {"report.pdf": UPLOADED["report.pdf"]}
+    assert engine.downloads.ids == [5, 3]
+    assert kept_ids(discord) == [(801, "1-cat.png")]
+    assert post.media == ["attachment://1-cat.png", "attachment://5-cat.png"]
+    assert post.files == [("attachment://3-report.pdf", False)]
+    assert post.uploaded == {"5-cat.png": b"data of cat.png", "3-report.pdf": b"data of report.pdf"}
+
+
+async def test_a_failed_download_never_drops_a_saved_file(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(reupload_attachments=True)
+    starred_with(discord, [FILES[0], attachment(5, "new.png", "image/png")])
+    post_holding(discord, shown=[cdn_url(801, "1-cat.png")])
+    engine.downloads.failing = {5: TimeoutError()}
+    entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    ((_, _, post),) = discord.edited_posts()
+    assert kept_ids(discord) == [(801, "1-cat.png")]
+    assert post.media == ["attachment://1-cat.png", cdn_url(5, "new.png", CHANNEL)]
+
+
+async def test_only_the_posts_own_file_for_the_same_attachment_counts_as_saved(
+    engine: Engine, discord: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD] = board_config(reupload_attachments=True)
+    starred_with(discord, [attachment(1, "1-cat.png", "image/png"), attachment(2, "dog.png", "image/png")])
+    post_holding(discord, shown=[cdn_url(1, "1-cat.png", CHANNEL), cdn_url(802, "7-dog.png")])
+    entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    ((_, _, post),) = discord.edited_posts()
+    assert engine.downloads.ids == [1, 2]
+    assert edit_attachments(discord) is None
+    assert post.media == ["attachment://1-1-cat.png", "attachment://2-dog.png"]
 
 
 async def test_an_update_that_keeps_no_file_leaves_none_of_the_old_ones(
@@ -252,7 +374,7 @@ async def test_an_update_that_keeps_no_file_leaves_none_of_the_old_ones(
     entries, _, _ = stars_hub
     engine.configs[GUILD] = board_config(reupload_attachments=True)
     starred_with(discord, [])
-    post_holding(discord, [attachment(801, "cat.png", "image/png")])
+    post_holding(discord, shown=[cdn_url(801, "1-cat.png")])
     entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
 
     await engine.stars.count_report_and_act(EVENT)
@@ -263,7 +385,7 @@ async def test_an_update_that_keeps_no_file_leaves_none_of_the_old_ones(
 
 async def test_a_move_uploads_the_files_anew(engine: Engine, uploading: Discord, stars_hub: StarsHub) -> None:
     entries, _, _ = stars_hub
-    post_holding(uploading, [attachment(801, "cat.png", "image/png")], OLD_BOARD)
+    post_holding(uploading, shown=[cdn_url(801, "1-cat.png", OLD_BOARD)], channel_id=OLD_BOARD)
     entries.answers.append(
         ReportStarsResponse(action=ACTION_MOVE, claim_token=78, old_post=Post(channel_id=OLD_BOARD, message_id=POST))
     )
@@ -295,7 +417,7 @@ async def test_without_the_setting_posts_link_the_attachments_as_before(
 ) -> None:
     entries, _, _ = stars_hub
     starred_with(discord, FILES)
-    post_holding(discord, [attachment(801, "cat.png", "image/png")])
+    post_holding(discord, shown=[cdn_url(801, "1-cat.png")])
     entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
     entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()))
 
