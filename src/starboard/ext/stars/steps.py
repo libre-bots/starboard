@@ -312,7 +312,15 @@ class StarsToPosts:
                         guild_id,
                         type(exc).__name__,
                     )
-                    await rest.delete_message(board, count_message.id)
+                    try:
+                        await rest.delete_message(board, count_message.id)
+                    except hikari.HTTPError as cleanup:
+                        _LOGGER.warning(
+                            "Could not take back count message %s in channel %s: %s",
+                            count_message.id,
+                            board,
+                            type(cleanup).__name__,
+                        )
                     layout = await self.build_post(guild_id, config, original, counts, plus)
                 except hikari.HTTPError:
                     # Without its forward the count message would stand on the board without an entry.
