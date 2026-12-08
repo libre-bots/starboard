@@ -100,8 +100,8 @@ class Discord:
 
     `react` adds reactors, from which a fetched message gets its reaction totals. Messages the bot creates or
     forwards are kept and can be fetched and deleted; a forward of a message in `unforwardable` fails with Bad Request.
-    `members` holds the server's members by id, which the cache does not know. `refusing` makes reading and deleting
-    fail with Forbidden.
+    `members` holds the server's members by id, which the cache does not know, and `emojis` the server's custom emojis
+    the cache knows. `refusing` makes reading and deleting fail with Forbidden.
     """
 
     def __init__(self) -> None:
@@ -127,6 +127,8 @@ class Discord:
         self.cache.get_guild.return_value = create_autospec(hikari.GatewayGuild, instance=True)
         self.cache.get_member.return_value = None
         self.members: dict[int, dict[str, Any]] = {}
+        self.emojis: dict[int, hikari.KnownCustomEmoji] = {}
+        self.cache.get_emoji.side_effect = self.emojis.get
         self.rest.fetch_member.side_effect = self.fetch_member
         self.rest.fetch_message.side_effect = self.fetch_message
         self.rest.fetch_reactions_for_emoji.side_effect = self.fetch_reactors

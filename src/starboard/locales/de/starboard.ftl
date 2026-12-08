@@ -86,6 +86,9 @@ starboard-cmd-behaviour =
 starboard-cmd-post =
     .name = post
     .description = Zeige oder ändere, wie Posts aussehen: Kopie oder Weiterleitung, Name, Link, Vorschauen, Grenzen
+starboard-cmd-tiers =
+    .name = stufen
+    .description = Zeige oder ändere die Stufen, die Posts nach ihrer Zahl eigenes Emoji und eigene Farbe geben
 starboard-cmd-reset =
     .name = zurücksetzen
     .description = Schalte das Starboard aus und lösche seine Einstellungen
@@ -223,6 +226,35 @@ starboard-post-limits-range = „{ $limit }“ nimmt eine Zahl von { $lowest } b
     .title = Zahl außerhalb des Bereichs
     .hint = Gib eine Zahl in diesem Bereich ein.
 
+starboard-tiers =
+    .title = Stufen
+    .subtitle = Wie Posts mit wachsender Zahl ihr Emoji und ihre Farbe wechseln.
+    .from = { $count ->
+        [one] Ab { $count } Reaktion
+       *[other] Ab { $count } Reaktionen
+    }
+    .board-emoji = Board-Emoji
+    .bot-color = Bot-Farbe
+    .none = Noch keine Stufen. Eine Stufe gibt Posts ab einer Zahl an Reaktionen ein eigenes Emoji, eine eigene Farbe oder beides.
+starboard-tier-not-an-emoji = { $piece } kann ich nicht als Emoji zeigen.
+    .title = Kein Emoji, das ich zeigen kann
+    .hint = Nimm ein normales Emoji oder ein eigenes Emoji dieses Servers.
+starboard-tier-emojis = Das sind { $count } Emojis, eine Stufe zeigt aber nur eins.
+    .title = Ein Emoji pro Stufe
+    .hint = Lass das stehen, das Posts zeigen sollen.
+starboard-tier-color = { $value } kann ich nicht als Farbe lesen.
+    .title = Keine Farbe
+    .hint = Gib sie als #RRGGBB ein, zum Beispiel #EF9F27.
+starboard-tier-empty = Eine Stufe braucht ein Emoji, eine Farbe oder beides.
+    .title = Nichts zu zeigen
+    .hint = Füll mindestens eins davon aus.
+starboard-tier-twice = Eine andere Stufe beginnt schon bei { $threshold }.
+    .title = Stufe gibt es schon
+    .hint = Bearbeite diese Stufe oder wähle eine andere Zahl.
+starboard-tier-limit = Das Board hat schon 10 Stufen, mehr nimmt es nicht.
+    .title = Zu viele Stufen
+    .hint = Entferne zuerst eine Stufe, indem du ihre Zahl leerst.
+
 starboard-language =
     .title = Sprache
     .subtitle = Die Sprache, in der ich Nachrichten schreibe, die alle auf dem Server sehen.
@@ -247,6 +279,8 @@ starboard-panel =
     .name-style = Namen für Posts wählen
     .jump-link = Link zur Nachricht wählen
     .limits = Grenzen ändern
+    .add-tier = Stufe hinzufügen
+    .edit-tier = Bearbeiten
 
 starboard-counting-modal =
     .title = Zahlen ändern
@@ -263,6 +297,15 @@ starboard-emojis-modal =
 starboard-post-modal =
     .title = Grenzen ändern
     .range = { $lowest } bis { $highest }
+starboard-tier-modal =
+    .add-title = Stufe hinzufügen
+    .edit-title = Stufe bearbeiten
+    .threshold = Ab wie vielen Reaktionen
+    .remove-hint = Leer: diese Stufe entfernen
+    .emoji = Emoji
+    .emoji-hint = Leer: das Board-Emoji
+    .color = Farbe
+    .color-hint = #RRGGBB, zum Beispiel #EF9F27; leer: die Bot-Farbe
 
 starboard-reset = Damit schaltest du das Starboard aus und löschst seine Einstellungen: den Board-Kanal, die Emojis und wie viele Reaktionen eine Nachricht braucht.
     .title = Starboard zurücksetzen?

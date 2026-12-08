@@ -11,12 +11,14 @@ from librebots.starboard.v1.starboard_pb2 import (
     Config,
     GetConfigRequest,
     SetEmojisRequest,
+    SetTiersRequest,
     Settings,
+    Tier,
     UpdateSettingsRequest,
 )
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 
-__all__ = ["get_config", "set_emojis", "set_language", "update_settings"]
+__all__ = ["get_config", "set_emojis", "set_language", "set_tiers", "update_settings"]
 
 _LOGGER = logging.getLogger(__name__)
 _HUB_TIMEOUT = 10
@@ -60,6 +62,20 @@ async def set_emojis(
     request = SetEmojisRequest(guild_id=guild_id, emojis=emojis)
     response = await _call_reporting_an_unknown_guild(
         reporter, bot, guild_id, "SetEmojis", lambda: configs.SetEmojis(request, timeout=_HUB_TIMEOUT)
+    )
+    return response.config
+
+
+async def set_tiers(
+    configs: ConfigServiceStub,
+    reporter: GuildReporter,
+    bot: hikari.GatewayBot,
+    guild_id: int,
+    tiers: Sequence[Tier],
+) -> Config:
+    request = SetTiersRequest(guild_id=guild_id, tiers=tiers)
+    response = await _call_reporting_an_unknown_guild(
+        reporter, bot, guild_id, "SetTiers", lambda: configs.SetTiers(request, timeout=_HUB_TIMEOUT)
     )
     return response.config
 

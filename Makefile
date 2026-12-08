@@ -3,7 +3,7 @@
 BRAND_COMMIT := $(shell sed -n 's/^ARG BRAND_COMMIT=//p' Dockerfile)
 BRAND_URL := https://raw.githubusercontent.com/libre-bots/.github/$(BRAND_COMMIT)/brand
 SHARED_EMOJIS := back edit error language open reset success toggle_off toggle_on warning
-STARBOARD_EMOJIS := behaviour board counting emojis post
+STARBOARD_EMOJIS := behaviour board counting emojis post tiers
 E2E_COMPOSE := docker compose --project-name starboard-e2e --file compose.e2e.yaml
 
 lint:

@@ -48,7 +48,7 @@ from starboard.ext.stars.posts import (
     count_message_content,
     first_emoji,
     post_layout,
-    settings_not_built_yet,
+    post_look,
 )
 
 STAR = "⭐"
@@ -86,8 +86,10 @@ def shown(
     discord.add(payload)
     original = discord.entities.deserialize_message({**payload, "reactions": discord.reactions_of(int(payload["id"]))})
     config = config or board_config()
-    plus = first_emoji(config, EMOJI_KIND_UP, original)
-    layout = post_layout(original, member, GUILD, counts, config, plus, engine.catalog, locale, ACCENT, uploads=uploads)
+    emoji, accent = post_look(config, counts, original, ACCENT, discord.cache)
+    layout = post_layout(
+        original, member, GUILD, counts, config, emoji, engine.catalog, locale, accent, uploads=uploads
+    )
     return Post(ui.render(layout).components)
 
 
@@ -98,12 +100,13 @@ def counted(
     config: Config | None = None,
     locale: str = "en-US",
     member: hikari.Member | None = None,
+    counts: Counts = THREE,
 ) -> CountMessage:
     discord.add(payload)
     original = discord.entities.deserialize_message({**payload, "reactions": []})
     config = config or board_config()
-    plus = first_emoji(config, EMOJI_KIND_UP, original)
-    line, rows = count_message_content(original, member, GUILD, THREE, config, plus, engine.catalog, locale)
+    emoji, _ = post_look(config, counts, original, ACCENT, discord.cache)
+    line, rows = count_message_content(original, member, GUILD, counts, config, emoji, engine.catalog, locale)
     return CountMessage(line, rows)
 
 
@@ -488,27 +491,6 @@ async def test_stays_within_discords_limits(
     assert post.texts[0].endswith("…")
 
 
-def test_names_the_settings_posts_cannot_follow_yet() -> None:
-    look = board_config(
-        jump_link=JUMP_LINK_BUTTON,
-        name_style=NAME_STYLE_NICKNAME,
-        mention_author=True,
-        show_avatar=False,
-        show_reply=False,
-        links_as_text=True,
-        reupload_attachments=True,
-        max_content=1,
-        max_images=0,
-        max_embeds=0,
-    )
-    config = board_config(post_style=POST_STYLE_FORWARD)
-    config.tiers.append(Tier(threshold=5, color=0xFFFFFF))
-
-    assert settings_not_built_yet(board_config()) == []
-    assert settings_not_built_yet(look) == []
-    assert settings_not_built_yet(config) == ["tiers"]
-
-
 async def test_keeps_a_link_whose_media_finds_no_room_in_the_gallery(engine: Engine, discord: Discord) -> None:
     files = [attachment(number, f"{number}.png", "image/png") for number in range(10)]
     gif = preview(url=KLIPY, video=picture("https://static.klipy.com/star.mp4"))
@@ -768,3 +750,92 @@ async def test_a_poll_cannot_be_forwarded(discord: Discord) -> None:
     original = discord.entities.deserialize_message({**message(poll=POLL), "reactions": []})
 
     assert not can_be_forwarded(original)
+
+
+def tiered(*tiers: Tier) -> Config:
+    config = board_config()
+    config.tiers.extend(tiers)
+    return config
+
+
+def fire(threshold: int) -> Tier:
+    return Tier(threshold=threshold, emoji=Emoji(unicode="🔥"))
+
+
+def red(threshold: int) -> Tier:
+    return Tier(threshold=threshold, color=0xE24B4A)
+
+
+@pytest.mark.parametrize(
+    ("count", "line", "accent"),
+    [
+        (2, f"{STAR} **2** | {LINK}", ACCENT),
+        (3, f"🔥 **3** | {LINK}", ACCENT),
+        (4, f"🔥 **4** | {LINK}", ACCENT),
+        (5, f"🔥 **5** | {LINK}", 0xE24B4A),
+        (9, f"💥 **9** | {LINK}", 0xE24B4A),
+    ],
+    ids=["below-every-tier", "exactly-the-first", "between", "exactly-the-colour", "above-every-tier"],
+)
+def test_a_copy_takes_its_emoji_and_colour_from_the_highest_tier_that_sets_each(
+    engine: Engine, discord: Discord, count: int, line: str, accent: int
+) -> None:
+    blast = Tier(threshold=8, emoji=Emoji(unicode="💥"))
+    config = tiered(blast, red(5), fire(3))
+
+    post = shown(engine, discord, message(), config=config, counts=Counts(upvotes=count, downvotes=0))
+
+    assert post.count_line == line
+    assert post.accent == accent
+
+
+def test_a_tier_with_both_sets_both_and_a_higher_one_overrides_only_what_it_sets(
+    engine: Engine, discord: Discord
+) -> None:
+    config = tiered(Tier(threshold=2, emoji=Emoji(unicode="🔥"), color=0x112233), red(3))
+
+    post = shown(engine, discord, message(), config=config)
+
+    assert post.count_line == f"🔥 **3** | {LINK}"
+    assert post.accent == 0xE24B4A
+
+
+def test_the_count_after_minus_reactions_picks_the_tier(engine: Engine, discord: Discord) -> None:
+    post = shown(engine, discord, message(), config=tiered(fire(5)), counts=Counts(upvotes=6, downvotes=2))
+
+    assert post.count_line == f"{STAR} **4** | {LINK}"
+    assert post.accent == ACCENT
+
+
+def test_a_custom_tier_emoji_is_drawn_as_the_server_has_it(engine: Engine, discord: Discord) -> None:
+    discord.emojis[900] = discord.entities.deserialize_known_custom_emoji(
+        {"id": "900", "name": "party", "animated": True, "require_colons": True, "managed": False, "available": True},
+        guild_id=hikari.Snowflake(GUILD),
+    )
+    config = tiered(Tier(threshold=1, emoji=Emoji(custom_id=900)))
+
+    post = shown(engine, discord, message(), config=config)
+
+    assert post.count_line == f"<a:party:900> **3** | {LINK}"
+
+
+def test_a_custom_tier_emoji_the_server_does_not_have_is_drawn_by_its_id(engine: Engine, discord: Discord) -> None:
+    config = tiered(Tier(threshold=1, emoji=Emoji(custom_id=900)))
+
+    post = shown(engine, discord, message(), config=config)
+
+    assert post.count_line == f"<:e:900> **3** | {LINK}"
+
+
+@pytest.mark.parametrize(
+    ("count", "line"), [(2, f"{STAR} **2** | From **Alice**: {LINK}"), (3, f"🔥 **3** | From **Alice**: {LINK}")]
+)
+def test_a_count_message_takes_its_emoji_from_the_tiers(
+    engine: Engine, discord: Discord, count: int, line: str
+) -> None:
+    config = tiered(fire(3), red(1))
+    config.settings.post_style = POST_STYLE_FORWARD
+
+    shown_count = counted(engine, discord, message(), config, counts=Counts(upvotes=count, downvotes=0))
+
+    assert shown_count.line == line

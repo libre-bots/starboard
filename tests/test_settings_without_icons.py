@@ -34,9 +34,10 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
         "### Emojis\n-# The reactions that count for or against a message.",
         "### Behaviour\n-# How posts follow their messages, and how I react to them.",
         "### Post\n-# How posts look: copy or forward, name, link and limits.",
+        "### Tiers\n-# How posts change their emoji and colour as their count grows.",
         "### Language\n-# The language I use for messages everyone on the server can see.",
     ]
-    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 6
+    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 7
 
 
 @pytest.mark.parametrize(
@@ -102,6 +103,14 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
                 "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
             ],
             ["Off", "On", "On", "Off", "Off", "Change limits", "Back to overview"],
+        ),
+        (
+            "Tiers",
+            [
+                "# Tiers\n-# How posts change their emoji and colour as their count grows.",
+                "-# No tiers yet. A tier gives posts from a number of reactions their own emoji, colour or both.",
+            ],
+            ["Add tier", "Back to overview"],
         ),
         (
             "Language",

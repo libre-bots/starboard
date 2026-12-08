@@ -17,11 +17,12 @@ from librebots.starboard.v1.starboard_pb2 import (
     PostStyle,
     ReactOnPost,
     Settings,
+    Tier,
 )
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
 
-from starboard.ext.settings.checks import TYPED_EMOJIS_LIMIT, missing_board_permissions
+from starboard.ext.settings.checks import ONE_EMOJI_LIMIT, TYPED_EMOJIS_LIMIT, missing_board_permissions
 from starboard.ext.settings.hub_calls import get_config, set_language, update_settings
 from starboard.ext.settings.pages import (
     JUMP_LINKS,
@@ -34,6 +35,7 @@ from starboard.ext.settings.pages import (
     behaviour_page,
     board_page,
     counting_page,
+    emoji_markup,
     emojis_page,
     followed_behaviour,
     followed_look,
@@ -42,18 +44,40 @@ from starboard.ext.settings.pages import (
     permissions_refusal,
     post_page,
     refusal,
+    tiers_page,
     typed_emojis,
 )
 
-__all__ = ["COUNTING_MODAL", "EMOJIS_MODAL", "LIMITS_MODAL", "MINUS", "PLUS", "REMOVE_AT", "REQUIRED", "Panel"]
+__all__ = [
+    "COLOR",
+    "COUNTING_MODAL",
+    "EMOJI",
+    "EMOJIS_MODAL",
+    "HIGHEST_THRESHOLD",
+    "LIMITS_MODAL",
+    "MINUS",
+    "PLUS",
+    "REMOVE_AT",
+    "REQUIRED",
+    "THRESHOLD",
+    "TIERS_LIMIT",
+    "TIER_MODAL",
+    "Panel",
+]
 
 COUNTING_MODAL = "starboard-counting"
 EMOJIS_MODAL = "starboard-emojis"
 LIMITS_MODAL = "starboard-limits"
+TIER_MODAL = "starboard-tier"
 REQUIRED = "required"
 REMOVE_AT = "remove-at"
 PLUS = "plus"
 MINUS = "minus"
+THRESHOLD = "threshold"
+EMOJI = "emoji"
+COLOR = "color"
+TIERS_LIMIT = 10
+HIGHEST_THRESHOLD = 10000
 
 
 @risa.register(name="starboard-settings", defer=risa.AutoDefer.UPDATE)
@@ -101,11 +125,14 @@ class Panel(risa.View):
         self.config = await get_config(configs, reporter, bot, self.guild_id)
         self.language = await languages.locale(self.guild_id)
         # The hub keeps only a custom emoji's id; the cache knows its name and whether it moves while it exists.
+        shown = [
+            *(board_emoji.emoji for board_emoji in self.config.emojis),
+            *(tier.emoji for tier in self.config.tiers if tier.HasField("emoji")),
+        ]
         self.custom_emojis = {
-            board_emoji.emoji.custom_id: found
-            for board_emoji in self.config.emojis
-            if board_emoji.emoji.HasField("custom_id")
-            and (found := bot.cache.get_emoji(board_emoji.emoji.custom_id)) is not None
+            emoji.custom_id: found
+            for emoji in shown
+            if emoji.HasField("custom_id") and (found := bot.cache.get_emoji(emoji.custom_id)) is not None
         }
         if channel_id := self.config.settings.channel_id:
             guild_id = hikari.Snowflake(self.guild_id)
@@ -281,6 +308,23 @@ class Panel(risa.View):
                     limits,
                     back,
                 )
+            case Page.TIERS:
+                edits = {
+                    tier.threshold: ui.Button(
+                        risa.bind(self.open_tier_modal, tier.threshold),
+                        label=catalog.text(locale, "starboard-panel.edit-tier"),
+                        emoji=icons.emoji("edit"),
+                    )
+                    for tier in config.tiers
+                }
+                add = None
+                if len(config.tiers) < TIERS_LIMIT:
+                    add = ui.Button(
+                        risa.bind(self.open_tier_modal, 0),
+                        label=catalog.text(locale, "starboard-panel.add-tier"),
+                        emoji=icons.emoji("edit"),
+                    )
+                return tiers_page(config, self.custom_emojis, catalog, icons, locale, accent, edits, add, back)
             case Page.LANGUAGE:
                 named = sorted(
                     ((catalog.text(code, "kit-language-name"), str(code)) for code in catalog.locales),
@@ -606,6 +650,54 @@ class Panel(risa.View):
         # The opened values tell the submission what changed; they change the id for the draft rule too.
         custom_id = ":".join((LIMITS_MODAL, *stored.values()))
         await ctx.interaction.create_modal_response(title, custom_id, components=fields)
+
+    @risa.handler(defer=risa.AutoDefer.OFF)
+    async def open_tier_modal(
+        self, ctx: risa.ComponentContext, threshold: int, catalog: Catalog = risa.INJECTED
+    ) -> None:
+        locale = self.locale
+        # A tier someone removed since the page was drawn opens as a new one.
+        tier = next((tier for tier in self.config.tiers if threshold and tier.threshold == threshold), None)
+        stored = Tier() if tier is None else tier
+        stored_threshold = str(stored.threshold) if stored.threshold else ""
+        stored_emoji = emoji_markup(stored.emoji, self.custom_emojis) if stored.HasField("emoji") else ""
+        stored_color = f"#{stored.color:06X}" if stored.HasField("color") else ""
+        number = hikari.impl.ModalActionRowBuilder().add_text_input(
+            THRESHOLD,
+            catalog.text(locale, "starboard-tier-modal.threshold"),
+            placeholder=catalog.text(
+                locale,
+                "starboard-tier-modal.remove-hint" if tier else "starboard-post-modal.range",
+                lowest="1",
+                highest=str(HIGHEST_THRESHOLD),
+            ),
+            value=stored_threshold or hikari.UNDEFINED,
+            required=tier is None,
+            max_length=len(str(HIGHEST_THRESHOLD)),
+        )
+        emoji = hikari.impl.ModalActionRowBuilder().add_text_input(
+            EMOJI,
+            catalog.text(locale, "starboard-tier-modal.emoji"),
+            placeholder=catalog.text(locale, "starboard-tier-modal.emoji-hint"),
+            value=stored_emoji or hikari.UNDEFINED,
+            required=False,
+            max_length=ONE_EMOJI_LIMIT,
+        )
+        color = hikari.impl.ModalActionRowBuilder().add_text_input(
+            COLOR,
+            catalog.text(locale, "starboard-tier-modal.color"),
+            placeholder=catalog.text(locale, "starboard-tier-modal.color-hint"),
+            value=stored_color or hikari.UNDEFINED,
+            required=False,
+            max_length=len("#RRGGBB"),
+        )
+        title = catalog.text(locale, "starboard-tier-modal.edit-title" if tier else "starboard-tier-modal.add-title")
+        # The opened values tell the submission which tier and what changed; they change the id for the draft rule too.
+        opened_emoji = ""
+        if stored.HasField("emoji"):
+            opened_emoji = str(stored.emoji.custom_id) if stored.emoji.HasField("custom_id") else stored.emoji.unicode
+        custom_id = ":".join((TIER_MODAL, stored_threshold, opened_emoji, stored_color.removeprefix("#")))
+        await ctx.interaction.create_modal_response(title, custom_id, components=[number, emoji, color])
 
     @risa.handler
     async def choose_language(

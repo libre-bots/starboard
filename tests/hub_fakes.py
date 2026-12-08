@@ -23,9 +23,10 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
     `GetConfig` stores and returns `default_config` for a guild without a config, as the hub does, and shows up in
     `reads`; `UpdateSettings` changes the masked settings of that config, and `SetEmojis` replaces its emojis. All
     three refuse a guild in `unregistered` once with `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right
-    after; the two writes refuse with the reason in `refusal` when it is set. Each `WatchConfig` stream shows up in
-    `streams` as a queue: the test puts messages into it, a status code to end the stream with that error, or `None`
-    to end it normally.
+    after; the two writes refuse with the reason in `refusal` when it is set. `SetTiers` replaces the tiers and shows
+    up in `tiers`; it refuses as `SetEmojis` does, and with `UNAVAILABLE` while `unavailable` is set. Each
+    `WatchConfig` stream shows up in `streams` as a queue: the test puts messages into it, a status code to end the
+    stream with that error, or `None` to end it normally.
     """
 
     def __init__(self) -> None:
@@ -34,6 +35,7 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         self.reads: list[starboard_pb2.GetConfigRequest] = []
         self.updates: list[starboard_pb2.UpdateSettingsRequest] = []
         self.emojis: list[starboard_pb2.SetEmojisRequest] = []
+        self.tiers: list[starboard_pb2.SetTiersRequest] = []
         self.resets: list[starboard_pb2.ResetSettingsRequest] = []
         self.configs: dict[int, starboard_pb2.Config] = {}
         self.unregistered: set[int] = set()
@@ -75,7 +77,18 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         request: starboard_pb2.SetTiersRequest,
         context: grpc.aio.ServicerContext[starboard_pb2.SetTiersRequest, Awaitable[starboard_pb2.SetTiersResponse]],
     ) -> starboard_pb2.SetTiersResponse:
-        await context.abort(grpc.StatusCode.UNIMPLEMENTED, "the bot does not set tiers yet")
+        self.tiers.append(request)
+        if self.unavailable:
+            await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
+        if request.guild_id in self.unregistered:
+            self.unregistered.discard(request.guild_id)
+            await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
+        if self.refusal is not None:
+            await abort_with_reason(context, grpc.StatusCode.INVALID_ARGUMENT, self.refusal)
+        config = self.configs.setdefault(request.guild_id, default_config(request.guild_id))
+        del config.tiers[:]
+        config.tiers.extend(sorted(request.tiers, key=lambda tier: tier.threshold))
+        return starboard_pb2.SetTiersResponse(config=config)
 
     async def UpdateSettings(
         self,

@@ -42,6 +42,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     Tier,
 )
 from stars_bot import (
+    ACCENT,
     AUTHOR,
     BOARD,
     CHANNEL,
@@ -499,20 +500,35 @@ async def test_a_post_discord_refuses_to_send_is_not_confirmed(
     assert "Missing Permissions" in caplog.text
 
 
-async def test_settings_posts_cannot_follow_yet_are_logged_once_per_guild(
-    engine: Engine, starred: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
+async def test_a_new_post_shows_its_tier_and_the_bot_reacts_with_the_plus_emoji(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
 ) -> None:
     entries, _, _ = stars_hub
-    engine.configs[GUILD] = board_config()
-    engine.configs[GUILD].tiers.append(Tier(threshold=5, color=0xFFFFFF))
+    engine.configs[GUILD].tiers.append(Tier(threshold=3, emoji=Emoji(unicode="🔥"), color=0xE24B4A))
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+
+    await engine.stars.count_report_and_act(EVENT)
+
+    ((_, post),) = starred.sent_posts()
+    assert post.count_line.startswith("🔥 **3** | ")
+    assert post.accent == 0xE24B4A
+    starred.rest.add_reaction.assert_awaited_once_with(BOARD, max(starred.messages), STAR)
+
+
+async def test_an_update_moves_the_post_to_the_tier_of_its_new_count(
+    engine: Engine, starred: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD].tiers.append(Tier(threshold=4, emoji=Emoji(unicode="🔥"), color=0xE24B4A))
     entries.answers.extend(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()) for _ in range(2))
 
-    with caplog.at_level(logging.INFO, logger="starboard.ext.stars.steps"):
-        await engine.stars.count_report_and_act(EVENT)
-        await engine.stars.count_report_and_act(EVENT)
+    await engine.stars.count_report_and_act(EVENT)
+    starred.react(ORIGINAL, STAR, user(4, "person4"))
+    await engine.stars.count_report_and_act(EVENT)
 
-    assert caplog.text.count(f"Guild {GUILD} set tiers, which posts cannot follow yet") == 1
-    assert len(starred.edited_posts()) == 2
+    (_, _, before), (_, _, after) = starred.edited_posts()
+    assert (before.count_line.split(" | ")[0], before.accent) == (f"{STAR} **3**", ACCENT)
+    assert (after.count_line.split(" | ")[0], after.accent) == ("🔥 **4**", 0xE24B4A)
 
 
 async def test_a_post_with_nicknames_reads_the_author_from_discord(

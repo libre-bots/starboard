@@ -60,6 +60,7 @@ __all__ = [
     "post_page",
     "refusal",
     "shown_emojis",
+    "tiers_page",
     "typed_emojis",
     "with_icon",
 ]
@@ -112,6 +113,7 @@ class Page(enum.StrEnum):
     EMOJIS = "emojis"
     BEHAVIOUR = "behaviour"
     POST = "post"
+    TIERS = "tiers"
     LANGUAGE = "language"
 
 
@@ -122,6 +124,7 @@ _AREAS = {
     Page.EMOJIS: "starboard-emojis",
     Page.BEHAVIOUR: "starboard-behaviour",
     Page.POST: "starboard-post",
+    Page.TIERS: "starboard-tiers",
     Page.LANGUAGE: "starboard-language",
 }
 
@@ -393,6 +396,43 @@ def post_page(
         _explained_setting("starboard-jump-link", catalog, locale),
         ui.Row(jump_links),
         *copy_look,
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
+    )
+
+
+def tiers_page(
+    config: Config,
+    known: Mapping[int, hikari.CustomEmoji],
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    edits: Mapping[int, ui.Button],
+    add: ui.Button | None,
+    back: ui.Button,
+) -> ui.Container:
+    board_emoji = f"*{catalog.text(locale, 'starboard-tiers.board-emoji')}*"
+    bot_color = f"*{catalog.text(locale, 'starboard-tiers.bot-color')}*"
+    rows: list[ui.ContainerChild] = []
+    for tier in sorted(config.tiers, key=lambda tier: tier.threshold):
+        emoji = board_emoji
+        if tier.HasField("emoji") and tier.emoji.HasField("custom_id") and tier.emoji.custom_id not in known:
+            emoji = catalog.text(locale, "starboard-emojis.deleted", id=f"`{tier.emoji.custom_id}`")
+        elif tier.HasField("emoji"):
+            emoji = emoji_markup(tier.emoji, known)
+        color = f"`#{tier.color:06X}`" if tier.HasField("color") else bot_color
+        heading = catalog.text(locale, "starboard-tiers.from", count=tier.threshold)
+        rows.append(ui.Section(ui.TextDisplay(f"### {heading}\n{emoji} · {color}"), accessory=edits[tier.threshold]))
+    if not rows:
+        rows.append(ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-tiers.none')}"))
+    adding = (ui.Separator(divider=False), ui.Row(add)) if add is not None else ()
+    return ui.Container(
+        _area_header(Page.TIERS, catalog, icons, locale),
+        ui.Separator(),
+        *rows,
+        *adding,
         ui.Separator(),
         ui.Row(back),
         accent_color=accent,

@@ -1,6 +1,6 @@
 """Adds `/settings` for members who may manage the server: `overview`, `board`, `counting`, `emojis`, `behaviour`,
-`post`, `language` and `reset`, and the settings panel that `overview`, `board`, `counting`, `emojis`, `behaviour` and
-`post` answer with.
+`post`, `tiers`, `language` and `reset`, and the settings panel that all of them but `language` and `reset` answer
+with.
 
 Needs `hikari.GatewayBot`, `ConfigServiceStub`, `GuildLanguages`, `GuildReporter`, `CommandMentions`, `BotInfo`, the
 bot's `ApplicationEmojis`, a risa client and a `Catalog` with kit's and the bot's texts in lightbulb's dependency
@@ -24,6 +24,7 @@ from starboard.ext.settings import counting as counting
 from starboard.ext.settings import emojis as emojis
 from starboard.ext.settings import overview as overview
 from starboard.ext.settings import post as post
+from starboard.ext.settings import tiers as tiers
 from starboard.ext.settings.group import settings
 from starboard.ext.settings.pages import explain_refused_setting
 from starboard.ext.settings.panel import Panel
@@ -31,6 +32,7 @@ from starboard.ext.settings.panel_modals import (
     change_counting_after_the_modal,
     change_emojis_after_the_modal,
     change_limits_after_the_modal,
+    change_tier_after_the_modal,
 )
 from starboard.ext.settings.reset import ResetQuestion, reset_after_the_typed_name
 
@@ -44,6 +46,7 @@ loader.listener(hikari.ModalInteractionCreateEvent)(reset_after_the_typed_name)
 loader.listener(hikari.ModalInteractionCreateEvent)(change_counting_after_the_modal)
 loader.listener(hikari.ModalInteractionCreateEvent)(change_emojis_after_the_modal)
 loader.listener(hikari.ModalInteractionCreateEvent)(change_limits_after_the_modal)
+loader.listener(hikari.ModalInteractionCreateEvent)(change_tier_after_the_modal)
 
 
 # Resolving risa's client while the extension loads would freeze the registry before the bot is done with it.

@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from collections.abc import AsyncGenerator
 from itertools import count
-from unittest.mock import patch
+from unittest.mock import create_autospec, patch
 
 import hikari
 import pytest
@@ -19,15 +19,18 @@ from librebots.starboard.v1.starboard_pb2 import (
     POST_STYLE_FORWARD,
     ConfirmPostDeletedRequest,
     ConfirmPostDeletedResponse,
+    Emoji,
     Entry,
     GetEntryRequest,
     Settings,
     TakePostsToDeleteRequest,
+    Tier,
     UpdateSettingsRequest,
 )
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from stars_bot import BOARD, CHANNEL, GUILD, Discord, Engine, message, user
 
+from starboard.ext.settings.hub_calls import set_tiers
 from starboard.ext.stars.listed_posts import delete_listed_posts
 from starboard.ext.stars.tasks import OriginalDeleted, PostDeleted, StarsChanged
 
@@ -205,3 +208,21 @@ async def test_deleting_the_count_message_of_a_forward_deletes_the_forward(starb
     assert (entry.state, entry.HasField("post"), entry.flags.frozen) == (ENTRY_STATE_OFF, False, True)
     assert forward not in starboard.discord.messages
     assert forward not in await starboard.listed()
+
+
+async def test_tiers_come_back_by_threshold_and_a_post_shows_its_tier(starboard: Starboard) -> None:
+    configs, reporter = ConfigServiceStub(starboard.hub.channel), GuildReporter(starboard.hub)
+    bot = create_autospec(hikari.GatewayBot, instance=True)
+    tiers = [Tier(threshold=10, color=0xE24B4A), Tier(threshold=3, emoji=Emoji(unicode="🔥"))]
+
+    try:
+        config = await set_tiers(configs, reporter, bot, GUILD, tiers)
+        starboard.engine.configs[GUILD].tiers.extend(config.tiers)
+        await starboard.star()
+    finally:
+        cleared = await set_tiers(configs, reporter, bot, GUILD, [])
+
+    assert list(config.tiers) == [tiers[1], tiers[0]]
+    assert list(cleared.tiers) == []
+    ((_, post),) = starboard.discord.sent_posts()
+    assert post.count_line.startswith("🔥 **3** | ")

@@ -51,6 +51,7 @@ ICON_IDS = {
     "post": hikari.Snowflake(815),
     "reset": hikari.Snowflake(809),
     "success": hikari.Snowflake(810),
+    "tiers": hikari.Snowflake(816),
     "toggle_off": hikari.Snowflake(811),
     "toggle_on": hikari.Snowflake(812),
     "warning": hikari.Snowflake(813),
@@ -67,6 +68,7 @@ COUNTING_ICON = ICONS["counting"]
 EMOJIS_ICON = ICONS["emojis"]
 LANGUAGE_ICON = ICONS["language"]
 POST_ICON = ICONS["post"]
+TIERS_ICON = ICONS["tiers"]
 ON_ICON = ICONS["toggle_on"]
 OFF_ICON = ICONS["toggle_off"]
 ERROR_ICON = ICONS["error"]
@@ -80,6 +82,7 @@ COUNTING_HEADER = (
 EMOJIS_HEADER = f"# {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message."
 BEHAVIOUR_HEADER = f"# {BEHAVIOUR_ICON} Behaviour\n-# How posts follow their messages, and how I react to them."
 POST_HEADER = f"# {POST_ICON} Post\n-# How posts look: copy or forward, name, link and limits."
+TIERS_HEADER = f"# {TIERS_ICON} Tiers\n-# How posts change their emoji and colour as their count grows."
 LANGUAGE_HEADER = f"# {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see."
 BOARD_PERMISSIONS = (
     hikari.Permissions.VIEW_CHANNEL

@@ -6,7 +6,7 @@ import hikari
 import lightbulb
 import risa
 from librebots.kit import ApplicationEmojis, Catalog, GuildReporter, HubRequestError, HubUnavailableError
-from librebots.starboard.v1.starboard_pb2 import Settings
+from librebots.starboard.v1.starboard_pb2 import Emoji, Settings, Tier
 from librebots.starboard.v1.starboard_pb2_grpc import ConfigServiceStub
 from risa import ui
 
@@ -14,17 +14,27 @@ from starboard.ext.settings.emojis import change_emojis
 from starboard.ext.settings.hub_calls import update_settings
 from starboard.ext.settings.pages import POST_LIMITS, Page, explain_refused_setting, refusal
 from starboard.ext.settings.panel import (
+    COLOR,
     COUNTING_MODAL,
+    EMOJI,
     EMOJIS_MODAL,
     LIMITS_MODAL,
     MINUS,
     PLUS,
     REMOVE_AT,
     REQUIRED,
+    THRESHOLD,
+    TIER_MODAL,
     Panel,
 )
+from starboard.ext.settings.tiers import change_tier
 
-__all__ = ["change_counting_after_the_modal", "change_emojis_after_the_modal", "change_limits_after_the_modal"]
+__all__ = [
+    "change_counting_after_the_modal",
+    "change_emojis_after_the_modal",
+    "change_limits_after_the_modal",
+    "change_tier_after_the_modal",
+]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -181,6 +191,62 @@ async def change_limits_after_the_modal(
         await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
         return
     panel = Panel(page=Page.POST, guild_id=guild_id, locale=str(locale))
+    await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
+
+
+async def change_tier_after_the_modal(
+    event: hikari.ModalInteractionCreateEvent,
+    views: risa.Client = lightbulb.di.INJECTED,
+    bot: hikari.GatewayBot = lightbulb.di.INJECTED,
+    configs: ConfigServiceStub = lightbulb.di.INJECTED,
+    reporter: GuildReporter = lightbulb.di.INJECTED,
+    catalog: Catalog = lightbulb.di.INJECTED,
+    icons: ApplicationEmojis = lightbulb.di.INJECTED,
+) -> None:
+    interaction = event.interaction
+    name, _, opened_values = interaction.custom_id.partition(":")
+    if name != TIER_MODAL:
+        return
+    threshold, emoji, color = opened_values.split(":")
+    guild_id = interaction.guild_id
+    if guild_id is None:
+        raise RuntimeError("the settings panel runs in servers only")
+    locale = interaction.locale
+    typed = {field.custom_id: field.value.strip() for row in interaction.components for field in row.components}
+    opened = Tier(
+        threshold=int(threshold or 0),
+        emoji=(Emoji(custom_id=int(emoji)) if emoji.isdecimal() else Emoji(unicode=emoji)) if emoji else None,
+        color=int(color, 16) if color else None,
+    )
+    # Custom emoji lookups and the hub can take longer than the three seconds Discord waits for an answer.
+    await interaction.create_initial_response(hikari.ResponseType.DEFERRED_MESSAGE_UPDATE)
+
+    try:
+        refused = await change_tier(
+            opened,
+            typed.get(THRESHOLD, ""),
+            typed.get(EMOJI, ""),
+            typed.get(COLOR, ""),
+            guild_id,
+            bot,
+            configs,
+            reporter,
+            catalog,
+            icons,
+            locale,
+        )
+    except HubUnavailableError:
+        refused = refusal(catalog, icons, locale, "kit-error-hub", hint=None)
+    except HubRequestError as exc:
+        refused = explain_refused_setting([exc], catalog, icons, locale)
+        if refused is None:
+            raise
+        _LOGGER.info("The hub refused the tiers of guild %s: %s", guild_id, exc.reason)
+
+    if refused is not None:
+        await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
+        return
+    panel = Panel(page=Page.TIERS, guild_id=guild_id, locale=str(locale))
     await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
 
 

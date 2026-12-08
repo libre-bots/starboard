@@ -27,6 +27,7 @@ ADD --chmod=644 \
     ${BRAND_URL}/starboard/emojis/counting.png \
     ${BRAND_URL}/starboard/emojis/emojis.png \
     ${BRAND_URL}/starboard/emojis/post.png \
+    ${BRAND_URL}/starboard/emojis/tiers.png \
     src/starboard/assets/emojis/
 ARG VERSION=0.0.0
 # The new version makes uv.lock stale for the project itself; the step above already checked the dependencies with --locked.
