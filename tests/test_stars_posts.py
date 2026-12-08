@@ -45,7 +45,7 @@ from starboard.ext.stars.counting import Counts
 from starboard.ext.stars.posts import (
     TEXT_LIMIT,
     can_be_forwarded,
-    count_message_layout,
+    count_message_content,
     first_emoji,
     post_layout,
     settings_not_built_yet,
@@ -115,8 +115,8 @@ def counted(
     original = discord.entities.deserialize_message({**payload, "reactions": []})
     config = config or board_config()
     plus = first_emoji(config, EMOJI_KIND_UP, original)
-    layout = count_message_layout(original, member, GUILD, THREE, config, plus, engine.catalog, locale, ACCENT)
-    return CountMessage(ui.render(layout).components)
+    line, rows = count_message_content(original, member, GUILD, THREE, config, plus, engine.catalog, locale)
+    return CountMessage(line, {"components": rows})
 
 
 async def test_shows_the_count_above_and_the_message_with_its_time_below(engine: Engine, discord: Discord) -> None:
@@ -647,22 +647,21 @@ def test_shows_no_images_and_no_embeds_when_the_board_takes_none(engine: Engine,
 
 
 @pytest.mark.parametrize(
-    ("jump_link", "text", "buttons"),
+    ("jump_link", "line", "buttons"),
     [
-        (JUMP_LINK_MENTION, f"{STAR} **3** | {LINK}", []),
-        (JUMP_LINK_UNSPECIFIED, f"{STAR} **3** | {LINK}", []),
-        (JUMP_LINK_LINK, f"{STAR} **3** | [Jump to message]({LINK})", []),
-        (JUMP_LINK_BUTTON, f"{STAR} **3**", [("Jump to message", LINK)]),
+        (JUMP_LINK_MENTION, f"{STAR} **3** | From **Alice**: {LINK}", []),
+        (JUMP_LINK_UNSPECIFIED, f"{STAR} **3** | From **Alice**: {LINK}", []),
+        (JUMP_LINK_LINK, f"{STAR} **3** | From **Alice**: [Jump to message]({LINK})", []),
+        (JUMP_LINK_BUTTON, f"{STAR} **3** | From **Alice**", [("Jump to message", LINK)]),
     ],
     ids=["mention", "unset", "link", "button"],
 )
 async def test_a_count_message_links_to_the_original_as_the_board_says(
-    engine: Engine, discord: Discord, jump_link: int, text: str, buttons: list[tuple[str, str]]
+    engine: Engine, discord: Discord, jump_link: int, line: str, buttons: list[tuple[str, str]]
 ) -> None:
     shown_count = counted(engine, discord, message(), board_config(jump_link=jump_link))
 
-    assert shown_count.accent == ACCENT
-    assert shown_count.texts == [f"{text}\nFrom **Alice** in <#{CHANNEL}>"]
+    assert shown_count.line == line
     assert shown_count.buttons == buttons
 
 
@@ -684,7 +683,7 @@ async def test_a_count_message_names_the_author_as_the_board_says(
 
     shown_count = counted(engine, discord, message(), board_config(**settings), member=nickname)
 
-    assert shown_count.texts == [f"{COUNT_LINE}\nFrom {author} in <#{CHANNEL}>"]
+    assert shown_count.line == f"{STAR} **3** | From {author}: {LINK}"
 
 
 async def test_a_count_message_names_a_webhook_it_cannot_mention(engine: Engine, discord: Discord) -> None:
@@ -692,13 +691,19 @@ async def test_a_count_message_names_a_webhook_it_cannot_mention(engine: Engine,
 
     shown_count = counted(engine, discord, hook, board_config(mention_author=True))
 
-    assert shown_count.texts == [f"{COUNT_LINE}\nFrom **News** in <#{CHANNEL}>"]
+    assert shown_count.line == f"{STAR} **3** | From **News**: {LINK}"
+
+
+async def test_a_count_message_cuts_a_long_name(engine: Engine, discord: Discord) -> None:
+    shown_count = counted(engine, discord, message(author=user(AUTHOR, "a" * 60)))
+
+    assert shown_count.line == f"{STAR} **3** | From **{'A' + 'a' * 38}…**: {LINK}"
 
 
 async def test_a_count_message_speaks_the_guilds_language(engine: Engine, discord: Discord) -> None:
     shown_count = counted(engine, discord, message(), board_config(jump_link=JUMP_LINK_BUTTON), locale="de")
 
-    assert shown_count.texts == [f"{STAR} **3**\nVon **Alice** in <#{CHANNEL}>"]
+    assert shown_count.line == f"{STAR} **3** | Von **Alice**"
     assert shown_count.buttons == [("Zur Nachricht springen", LINK)]
 
 

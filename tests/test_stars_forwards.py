@@ -30,7 +30,6 @@ from librebots.starboard.v1.starboard_pb2 import (
     ReportStarsResponse,
 )
 from stars_bot import (
-    ACCENT,
     AUTHOR,
     BOARD,
     CHANNEL,
@@ -55,7 +54,7 @@ OLD_BOARD = 220
 STAR = "⭐"
 EVENT = StarsChanged(guild_id=GUILD, channel_id=CHANNEL, message_id=ORIGINAL)
 NO_PINGS = {"user_mentions": False, "role_mentions": False, "mentions_everyone": False}
-SOURCE = f"From **Alice** in <#{CHANNEL}>"
+FROM = "From **Alice**"
 FORWARD_POST = Post(channel_id=BOARD, message_id=FORWARD, count_message_id=COUNT)
 COPIED_POST = Post(channel_id=BOARD, message_id=COPY)
 POLL = {
@@ -109,8 +108,9 @@ async def test_a_forward_board_forwards_the_original_and_sends_its_count_message
     assert forwarding.messages[forward]["message_snapshots"][0]["message"]["content"] == "Look at this"
     ((board, count_message),) = forwarding.sent_count_messages()
     assert board == BOARD
-    assert count_message.accent == ACCENT
-    assert count_message.texts == [f"{STAR} **3** | {LINK}\n{SOURCE}"]
+    assert count_message.line == f"{STAR} **3** | {FROM}: {LINK}"
+    assert count_message.buttons == []
+    assert not count_message.components_v2
     sending = forwarding.rest.create_message.await_args_list[0]
     assert {name: sending.kwargs[name] for name in NO_PINGS} == NO_PINGS
     assert entries.confirmations == [
@@ -137,10 +137,10 @@ async def test_a_forward_and_its_count_message_stand_together_on_the_board(
     order: list[str] = []
     asked: list[str] = []
 
-    # The source line is the last text a count message asks for.
+    # The author's line is the last text a count message asks for.
     def text(locale: str, key: str, **args: str | int) -> str:
         asked.append(key)
-        if asked.count("starboard-post.source") == 2:
+        if asked.count("starboard-post.from") == 2:
             second_built.set()
         return engine.catalog.text(locale, key, **args)
 
@@ -148,12 +148,12 @@ async def test_a_forward_and_its_count_message_stand_together_on_the_board(
         order.append(f"forward {original.id}")
         return await forward(channel_id, original)
 
-    async def create_message(channel_id: int, **kwargs: Any) -> hikari.Message:
+    async def create_message(channel_id: int, content: str, **kwargs: Any) -> hikari.Message:
         order.append("count message")
         if order.count("count message") == 1:
             first_counting.set()
             await release.wait()
-        return await send(channel_id, **kwargs)
+        return await send(channel_id, content, **kwargs)
 
     engine.texts.text.side_effect = text
     forwarding.rest.forward_message.side_effect = forward_message
@@ -259,7 +259,8 @@ async def test_an_update_of_a_forward_edits_only_its_count_message(
 
     ((board, edited, count_message),) = forwarding.edited_count_messages()
     assert (board, edited) == (BOARD, COUNT)
-    assert count_message.texts == [f"{STAR} **3**\n{SOURCE}"]
+    assert count_message.line == f"{STAR} **3** | {FROM}"
+    assert not count_message.components_v2
     assert count_message.buttons == [("Jump to message", LINK)]
     edit = forwarding.rest.edit_message.await_args_list[0]
     assert {name: edit.kwargs[name] for name in NO_PINGS} == NO_PINGS
@@ -398,7 +399,7 @@ async def test_a_forward_keeps_its_style_on_a_board_that_now_copies(
 
     ((board, edited, count_message),) = forwarding.edited_count_messages()
     assert (board, edited) == (BOARD, COUNT)
-    assert count_message.texts == [f"{STAR} **3** | {LINK}\n{SOURCE}"]
+    assert count_message.line == f"{STAR} **3** | {FROM}: {LINK}"
 
 
 async def test_a_moved_copy_goes_out_in_the_current_style(

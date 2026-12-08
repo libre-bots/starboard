@@ -24,7 +24,7 @@ from starboard.ext.stars.counting import Counts
 __all__ = [
     "TEXT_LIMIT",
     "can_be_forwarded",
-    "count_message_layout",
+    "count_message_content",
     "first_emoji",
     "post_layout",
     "post_reactions",
@@ -91,8 +91,11 @@ def post_layout(
     snapshot: MessageSnapshot | None = original.message_snapshots[0] if original.message_snapshots else None
     shown: hikari.Message | MessageSnapshot = snapshot or original
 
-    jump = catalog.text(locale, "starboard-post.jump")
-    count_line, jump_button = _count_line_and_button(original, guild_id, counts, settings, plus, jump)
+    emoji = "" if plus is None else f"{plus.mention} "
+    link, jump = original.make_link(guild_id), catalog.text(locale, "starboard-post.jump")
+    linked = _jump_link_text(link, settings, jump)
+    count_line = f"{emoji}**{counts.count}** | {linked}" if linked else f"{emoji}**{counts.count}**"
+    jump_button = ui.LinkButton(link, label=jump) if settings.jump_link == JumpLink.JUMP_LINK_BUTTON else None
     replied = original.referenced_message
     if settings.show_reply and original.type == hikari.MessageType.REPLY and replied is not None:
         replied_name = "" if replied.author is hikari.UNDEFINED else replied.author.display_name or ""
@@ -181,7 +184,7 @@ def post_layout(
     return [ui.TextDisplay(count_line), ui.Container(*children, accent_color=accent)]
 
 
-def count_message_layout(
+def count_message_content(
     original: hikari.Message,
     member: hikari.Member | None,
     guild_id: int,
@@ -190,23 +193,20 @@ def count_message_layout(
     plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
     catalog: Catalog,
     locale: str,
-    accent: int,
-) -> list[ui.TopLevelComponent]:
-    """The count message under the forward of `original`, with its texts in the guild's language `locale`.
+) -> tuple[str, list[hikari.api.MessageActionRowBuilder]]:
+    """The line of the count message under the forward of `original`, in the guild's language `locale`, and its rows.
 
-    A container with `plus`, the count and the link to the original, the author and the channel the message is in,
-    and, if the board wants one, a button to the original. The name and the link follow the board's settings as in
-    `post_layout`.
+    `plus`, the count, the author and the link to the original, or a row with a button to it if the board wants one.
+    The name and the link follow the board's settings as in `post_layout`.
     """
     settings = config.settings
     _, heading = _author_name_and_heading(original, member, settings)
-    jump = catalog.text(locale, "starboard-post.jump")
-    count_line, jump_button = _count_line_and_button(original, guild_id, counts, settings, plus, jump)
-    source = catalog.text(locale, "starboard-post.source", author=heading, channel=f"<#{original.channel_id}>")
-    children: list[ui.ContainerChild] = [ui.TextDisplay(f"{count_line}\n{source}")]
-    if jump_button is not None:
-        children.append(ui.Row(jump_button))
-    return [ui.Container(*children, accent_color=accent)]
+    emoji = "" if plus is None else f"{plus.mention} "
+    link, jump = original.make_link(guild_id), catalog.text(locale, "starboard-post.jump")
+    line = f"{emoji}**{counts.count}** | {catalog.text(locale, 'starboard-post.from', author=heading)}"
+    if linked := _jump_link_text(link, settings, jump):
+        return f"{line}: {linked}", []
+    return line, [hikari.impl.MessageActionRowBuilder().add_link_button(link, label=jump)]
 
 
 def can_be_forwarded(original: hikari.Message) -> bool:
@@ -269,23 +269,14 @@ def _author_name_and_heading(
     return name, f"**{_escape(_cut(name, _NAME_LIMIT))}**"
 
 
-def _count_line_and_button(
-    original: hikari.Message,
-    guild_id: int,
-    counts: Counts,
-    settings: Settings,
-    plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
-    jump: str,
-) -> tuple[str, ui.LinkButton | None]:
-    emoji = "" if plus is None else f"{plus.mention} "
-    link = original.make_link(guild_id)
+def _jump_link_text(link: str, settings: Settings, jump: str) -> str:
     match settings.jump_link:
         case JumpLink.JUMP_LINK_BUTTON:
-            return f"{emoji}**{counts.count}**", ui.LinkButton(link, label=jump)
+            return ""
         case JumpLink.JUMP_LINK_LINK:
-            return f"{emoji}**{counts.count}** | [{jump}]({link})", None
+            return f"[{jump}]({link})"
         case _:
-            return f"{emoji}**{counts.count}** | {link}", None
+            return link
 
 
 def _cut(text: str, limit: int) -> str:

@@ -31,7 +31,7 @@ from starboard.ext.stars.counting import Counts, could_reach_required, count_sta
 from starboard.ext.stars.deleting import delete_post_message
 from starboard.ext.stars.posts import (
     can_be_forwarded,
-    count_message_layout,
+    count_message_content,
     first_emoji,
     post_layout,
     post_reactions,
@@ -282,8 +282,10 @@ class StarsToPosts:
         board, rest = config.settings.channel_id, self._bot.rest
         plus = first_emoji(config, EMOJI_KIND_UP, original)
         forwarding = config.settings.post_style == POST_STYLE_FORWARD and can_be_forwarded(original)
+        count_line, count_rows = "", list[hikari.api.MessageActionRowBuilder]()
+        layout: list[ui.TopLevelComponent] = []
         if forwarding:
-            layout = await self.build_count_message(guild_id, config, original, counts, plus)
+            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts, plus)
         else:
             layout = await self.build_post(guild_id, config, original, counts, plus)
         async with self._board_locks[board]:
@@ -306,7 +308,8 @@ class StarsToPosts:
                     try:
                         count_message = await rest.create_message(
                             board,
-                            **ui.render(layout),
+                            count_line,
+                            components=count_rows,
                             user_mentions=False,
                             role_mentions=False,
                             mentions_everyone=False,
@@ -366,23 +369,37 @@ class StarsToPosts:
         other counts than the hub confirmed.
         """
         plus = first_emoji(config, EMOJI_KIND_UP, original)
+        count_line, count_rows = "", list[hikari.api.MessageActionRowBuilder]()
+        layout: list[ui.TopLevelComponent] = []
         if post.count_message_id:
             edited = post.count_message_id
-            layout = await self.build_count_message(guild_id, config, original, counts, plus)
+            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts, plus)
         else:
             edited = post.message_id
             layout = await self.build_post(guild_id, config, original, counts, plus)
         if not self._board_is_unchanged(guild_id, config.settings.channel_id):
             return False
+        rest = self._bot.rest
         try:
-            await self._bot.rest.edit_message(
-                post.channel_id,
-                edited,
-                **ui.render(layout),
-                user_mentions=False,
-                role_mentions=False,
-                mentions_everyone=False,
-            )
+            if post.count_message_id:
+                await rest.edit_message(
+                    post.channel_id,
+                    edited,
+                    count_line,
+                    components=count_rows,
+                    user_mentions=False,
+                    role_mentions=False,
+                    mentions_everyone=False,
+                )
+            else:
+                await rest.edit_message(
+                    post.channel_id,
+                    edited,
+                    **ui.render(layout),
+                    user_mentions=False,
+                    role_mentions=False,
+                    mentions_everyone=False,
+                )
         except hikari.NotFoundError as exc:
             _LOGGER.info(
                 "Post %s in channel %s of guild %s is gone, so it counts as deleted", edited, post.channel_id, guild_id
@@ -422,13 +439,11 @@ class StarsToPosts:
         original: hikari.Message,
         counts: Counts,
         plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
-    ) -> list[ui.TopLevelComponent]:
-        """The layout of a forward's count message in the guild's language, as `read_author_and_language` prepares
-        it."""
+    ) -> tuple[str, list[hikari.api.MessageActionRowBuilder]]:
+        """The line and the rows of a forward's count message in the guild's language, as `read_author_and_language`
+        prepares them."""
         member, locale = await self.read_author_and_language(guild_id, config, original)
-        return count_message_layout(
-            original, member, guild_id, counts, config, plus, self._catalog, locale, self._accent
-        )
+        return count_message_content(original, member, guild_id, counts, config, plus, self._catalog, locale)
 
     async def read_author_and_language(
         self, guild_id: int, config: Config, original: hikari.Message

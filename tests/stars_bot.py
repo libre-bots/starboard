@@ -246,13 +246,13 @@ class Discord:
     def sent_count_messages(self) -> list[tuple[int, CountMessage]]:
         """The channel and the layout of each count message the bot sent, in order."""
         return [
-            (int(call.args[0]), CountMessage(call.kwargs["components"]))
+            (int(call.args[0]), CountMessage(call.args[1], call.kwargs))
             for call in self.rest.create_message.await_args_list
         ]
 
     def edited_count_messages(self) -> list[tuple[int, int, CountMessage]]:
         return [
-            (int(call.args[0]), int(call.args[1]), CountMessage(call.kwargs["components"]))
+            (int(call.args[0]), int(call.args[1]), CountMessage(call.args[2], call.kwargs))
             for call in self.rest.edit_message.await_args_list
         ]
 
@@ -306,21 +306,17 @@ class Post:
 
 
 class CountMessage:
-    """What the count message of a forward shows: its accent, the text in its container and the labels and URLs of
-    its link buttons."""
+    """What the count message of a forward shows: its line, the labels and URLs of its link buttons, and whether it
+    was sent as a Components V2 message."""
 
-    def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
-        (container,) = components
-        payload, _ = container.build()
-        assert payload["type"] == hikari.ComponentType.CONTAINER
-        self.accent = payload.get("accent_color")
-        self.texts: list[str] = []
+    def __init__(self, line: str, sent: Mapping[str, Any]) -> None:
+        self.line = line
+        self.components_v2 = "flags" in sent
         self.buttons: list[tuple[str, str]] = []
-        for child in payload["components"]:
-            if child["type"] == hikari.ComponentType.TEXT_DISPLAY:
-                self.texts.append(child["content"])
-            elif child["type"] == hikari.ComponentType.ACTION_ROW:
-                self.buttons.extend((button["label"], button["url"]) for button in child["components"])
+        for row in sent["components"]:
+            payload, _ = row.build()
+            assert payload["type"] == hikari.ComponentType.ACTION_ROW
+            self.buttons.extend((button["label"], button["url"]) for button in payload["components"])
 
 
 class Clock:

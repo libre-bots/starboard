@@ -11,7 +11,7 @@ only when own reactions count. The post follows the count, and leaves the board 
 for that. Each message's reactions are read about a second after the first new one, so a burst of reactions costs one
 count; the bot then reports the counts to the hub, which decides whether to post, update, move or delete the post.
 A board can post Discord forwards instead of copies: the forward shows the message as it was when posted and never
-changes, and a count message below it names the author, the channel and the link and follows the count; messages
+changes, and a one-line count message below it shows the count, the author and the link and follows the count; messages
 Discord does not forward, such as polls, still go out as copies, and posts keep their style when the setting changes.
 
 Posts keep up with their originals: an edit rebuilds the post while the server syncs edits, deleting the original

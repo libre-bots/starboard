@@ -40,7 +40,6 @@ STYLES = "Choose how messages are posted"
 NAMES = "Choose the name posts show"
 JUMP_LINKS = "Choose how posts link to the message"
 STYLE = "### Post style\n-# How I post a message on the board: as a copy I build, or as a Discord forward."
-FORWARD_ONLY = "-# Forwards follow only the author's name, the mention and the link, in their count message."
 SETTINGS = [
     STYLE,
     "### Author's name\n-# Which of the author's names the post shows.",
@@ -56,6 +55,7 @@ LIMITS = [
     "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
 ]
 PAGE = [POST_HEADER, *SETTINGS, *LIMITS]
+FORWARD_PAGE = [POST_HEADER, STYLE, SETTINGS[1], SETTINGS[2], SETTINGS[5]]
 STYLE_OPTIONS = [
     ("Copy", "POST_STYLE_COPY", "I build the post from the message: the author, the text, previews and images."),
     ("Forward", "POST_STYLE_FORWARD", "A Discord forward of the message as it is now, with my count message below it."),
@@ -147,7 +147,6 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
         settings=Settings(
             guild_id=GUILD,
             required=3,
-            post_style=POST_STYLE_FORWARD,
             name_style=NAME_STYLE_NICKNAME,
             mention_author=True,
             jump_link=JUMP_LINK_BUTTON,
@@ -165,7 +164,6 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
         "Vorschauen und Grenzen.",
         "### Art der Posts\n-# Wie ich eine Nachricht auf das Board bringe: als Kopie, die ich baue, oder als "
         "Discord-Weiterleitung.",
-        "-# Für Weiterleitungen gelten nur Name des Autors, Erwähnung und Link, in ihrer Zählnachricht.",
         "### Name des Autors\n-# Welchen der Namen des Autors der Post zeigt.",
         "### Autor erwähnen\n-# Der Post erwähnt den Autor ohne Ping, statt ihn beim Namen zu nennen.",
         "### Avatar\n-# Der Post zeigt den Avatar des Autors neben seinem Namen.",
@@ -187,7 +185,7 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
         "Benutzername",
     ]
     assert [label for label, _, _ in options(screen, "Art der Posts wählen")] == ["Kopie", "Weiterleitung"]
-    assert picked(screen, "Art der Posts wählen") == ["Weiterleitung"]
+    assert picked(screen, "Art der Posts wählen") == ["Kopie"]
     assert picked(screen, "Namen für Posts wählen") == ["Spitzname"]
     assert [label for label, _, _ in options(screen, "Link zur Nachricht wählen")] == [
         "Button",
@@ -280,7 +278,9 @@ async def test_name_select_writes_only_its_field(
     assert picked(screen, NAMES) == [label]
 
 
-async def test_style_select_writes_only_its_field_and_says_what_forwards_follow(bot: SettingsBot, hub: FakeHub) -> None:
+async def test_style_select_writes_only_its_field_and_leaves_only_what_forwards_follow(
+    bot: SettingsBot, hub: FakeHub
+) -> None:
     configs, _, _ = hub
     post = await bot.command("post")
 
@@ -293,9 +293,27 @@ async def test_style_select_writes_only_its_field_and_says_what_forwards_follow(
         )
     ]
     screen = bot.updated_screen()
-    assert screen.texts == [POST_HEADER, STYLE, FORWARD_ONLY, *SETTINGS[1:], *LIMITS]
+    assert screen.texts == FORWARD_PAGE
     assert picked(screen, STYLES) == ["Forward"]
-    assert screen.size <= 40
+    assert screen.rows == [[STYLES], [NAMES], [JUMP_LINKS], ["Back to overview"]]
+    assert list(screen.sections) == ["Mention the author"]
+    assert screen.kinds[-2:] == [hikari.ComponentType.SEPARATOR, hikari.ComponentType.ACTION_ROW]
+
+
+async def test_forward_page_speaks_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = default_config(GUILD)
+    configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+
+    screen = await bot.command("post", locale=hikari.Locale.DE)
+
+    assert [text.partition("\n")[0] for text in screen.texts[1:]] == [
+        "### Art der Posts",
+        "### Name des Autors",
+        "### Autor erwähnen",
+        "### Link zur Nachricht",
+    ]
+    assert picked(screen, "Art der Posts wählen") == ["Weiterleitung"]
 
 
 async def test_style_select_writes_the_copy_back(bot: SettingsBot, hub: FakeHub) -> None:
@@ -303,7 +321,7 @@ async def test_style_select_writes_the_copy_back(bot: SettingsBot, hub: FakeHub)
     configs.configs[GUILD] = default_config(GUILD)
     configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
     post = await bot.command("post")
-    assert post.texts[2] == FORWARD_ONLY
+    assert post.texts == FORWARD_PAGE
 
     await bot.click(post, STYLES, "POST_STYLE_COPY")
 

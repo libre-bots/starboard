@@ -373,27 +373,32 @@ def post_page(
         )
         for name, (_, _, key) in POST_LIMITS.items()
     ]
-    forward_only: list[ui.ContainerChild] = []
-    if settings.post_style == POST_STYLE_FORWARD:
-        forward_only.append(ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-post-style.forward-only')}"))
+    copy_only: tuple[ui.ContainerChild, ...] = ()
+    copy_look: tuple[ui.ContainerChild, ...] = ()
+    if settings.post_style != POST_STYLE_FORWARD:
+        copy_only = (
+            ui.Section(_explained_setting("starboard-show-avatar", catalog, locale), accessory=avatar),
+            ui.Section(_explained_setting("starboard-show-reply", catalog, locale), accessory=reply),
+        )
+        copy_look = (
+            ui.Section(_explained_setting("starboard-links-as-text", catalog, locale), accessory=links_as_text),
+            ui.Separator(divider=False),
+            ui.Section(*numbers, accessory=limits),
+        )
     return ui.Container(
         _area_header(Page.POST, catalog, icons, locale),
         ui.Separator(),
         _explained_setting("starboard-post-style", catalog, locale),
         ui.Row(post_styles),
-        *forward_only,
         ui.Separator(divider=False),
         _explained_setting("starboard-name-style", catalog, locale),
         ui.Row(name_styles),
         ui.Section(_explained_setting("starboard-mention-author", catalog, locale), accessory=mention),
-        ui.Section(_explained_setting("starboard-show-avatar", catalog, locale), accessory=avatar),
-        ui.Section(_explained_setting("starboard-show-reply", catalog, locale), accessory=reply),
+        *copy_only,
         ui.Separator(divider=False),
         _explained_setting("starboard-jump-link", catalog, locale),
         ui.Row(jump_links),
-        ui.Section(_explained_setting("starboard-links-as-text", catalog, locale), accessory=links_as_text),
-        ui.Separator(divider=False),
-        ui.Section(*numbers, accessory=limits),
+        *copy_look,
         ui.Separator(),
         ui.Row(back),
         accent_color=accent,
