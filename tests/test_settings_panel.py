@@ -61,7 +61,7 @@ OVERVIEW = [
     f"### {COUNTING_ICON} Counting\n-# How many reactions bring a message to the board, and which ones count.",
     f"### {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message.",
     f"### {BEHAVIOUR_ICON} Behaviour\n-# How posts follow their messages, and how I react to them.",
-    f"### {POST_ICON} Post\n-# How a post looks: the author's name, the link, previews and limits.",
+    f"### {POST_ICON} Post\n-# How a post looks: copy or forward, the author's name, the link, previews and limits.",
     f"### {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see.",
 ]
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
@@ -224,7 +224,12 @@ async def test_overview_leaves_room_for_two_more_areas(bot: SettingsBot, hub: Fa
                 "Links as text": "Off",
                 "Text length": "Change limits",
             },
-            [["Choose the name posts show"], ["Choose how posts link to the message"], ["Back to overview"]],
+            [
+                ["Choose how messages are posted"],
+                ["Choose the name posts show"],
+                ["Choose how posts link to the message"],
+                ["Back to overview"],
+            ],
         ),
         (f"{LANGUAGE_ICON} Language", LANGUAGE_HEADER, {}, [["Choose a language"], ["Back to overview"]]),
     ],
@@ -783,7 +788,8 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
         f"### {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
         f"### {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
         f"### {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
-        f"### {POST_ICON} Post\n-# Wie ein Post aussieht: Name des Autors, Link, Vorschauen und Grenzen.",
+        f"### {POST_ICON} Post\n-# Wie ein Post aussieht: Kopie oder Weiterleitung, Name des Autors, Link, "
+        "Vorschauen und Grenzen.",
         f"### {LANGUAGE_ICON} Sprache\n-# Die Sprache, in der ich Nachrichten schreibe, die alle auf dem Server sehen.",
     ]
     assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"

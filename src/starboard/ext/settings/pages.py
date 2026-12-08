@@ -18,6 +18,8 @@ from librebots.starboard.v1.starboard_pb2 import (
     ON_POST_DELETED_NOTHING,
     ON_POST_DELETED_REPOST,
     ON_POST_DELETED_TRASH,
+    POST_STYLE_COPY,
+    POST_STYLE_FORWARD,
     REACT_ON_POST_NONE,
     REACT_ON_POST_UPVOTE,
     REACT_ON_POST_UPVOTE_DOWNVOTE,
@@ -27,6 +29,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     JumpLink,
     NameStyle,
     OnPostDeleted,
+    PostStyle,
     ReactOnPost,
     Settings,
 )
@@ -39,6 +42,7 @@ __all__ = [
     "NAME_STYLES",
     "ON_POST_DELETED",
     "POST_LIMITS",
+    "POST_STYLES",
     "REACT_ON_POST",
     "RED",
     "Page",
@@ -78,6 +82,10 @@ REACT_ON_POST = {
     REACT_ON_POST_NONE: "starboard-react-on-post.none",
     REACT_ON_POST_UPVOTE: "starboard-react-on-post.upvote",
     REACT_ON_POST_UPVOTE_DOWNVOTE: "starboard-react-on-post.upvote-downvote",
+}
+POST_STYLES = {
+    POST_STYLE_COPY: "starboard-post-style.copy",
+    POST_STYLE_FORWARD: "starboard-post-style.forward",
 }
 NAME_STYLES = {
     NAME_STYLE_NICKNAME: "starboard-name-style.nickname",
@@ -306,6 +314,7 @@ def emojis_page(
 
 
 def behaviour_page(
+    config: Config,
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
@@ -316,10 +325,17 @@ def behaviour_page(
     reactions: ui.TextSelect,
     back: ui.Button,
 ) -> ui.Container:
+    following_edits = _explained_setting("starboard-sync-edits", catalog, locale)
+    if config.settings.post_style == POST_STYLE_FORWARD:
+        following_edits = _labelled_value(
+            catalog.text(locale, "starboard-sync-edits"),
+            f"-# {catalog.text(locale, 'starboard-sync-edits.hint')}\n"
+            f"-# {catalog.text(locale, 'starboard-sync-edits.forward')}",
+        )
     return ui.Container(
         _area_header(Page.BEHAVIOUR, catalog, icons, locale),
         ui.Separator(),
-        ui.Section(_explained_setting("starboard-sync-edits", catalog, locale), accessory=edits),
+        ui.Section(following_edits, accessory=edits),
         ui.Section(_explained_setting("starboard-sync-deletes", catalog, locale), accessory=deletions),
         ui.Separator(divider=False),
         _explained_setting("starboard-on-post-deleted", catalog, locale),
@@ -338,6 +354,7 @@ def post_page(
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
     accent: int,
+    post_styles: ui.TextSelect,
     name_styles: ui.TextSelect,
     mention: ui.Button,
     avatar: ui.Button,
@@ -356,9 +373,16 @@ def post_page(
         )
         for name, (_, _, key) in POST_LIMITS.items()
     ]
+    forward_only: list[ui.ContainerChild] = []
+    if settings.post_style == POST_STYLE_FORWARD:
+        forward_only.append(ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-post-style.forward-only')}"))
     return ui.Container(
         _area_header(Page.POST, catalog, icons, locale),
         ui.Separator(),
+        _explained_setting("starboard-post-style", catalog, locale),
+        ui.Row(post_styles),
+        *forward_only,
+        ui.Separator(divider=False),
         _explained_setting("starboard-name-style", catalog, locale),
         ui.Row(name_styles),
         ui.Section(_explained_setting("starboard-mention-author", catalog, locale), accessory=mention),
@@ -402,10 +426,14 @@ def followed_behaviour(settings: Settings) -> tuple[OnPostDeleted.ValueType, Rea
     return settings.on_post_deleted or ON_POST_DELETED_NOTHING, settings.react_on_post or REACT_ON_POST_UPVOTE
 
 
-def followed_look(settings: Settings) -> tuple[NameStyle.ValueType, JumpLink.ValueType]:
-    """The name and the link to the original as the posts follow them: an unset value as the display name and the
-    message link."""
-    return settings.name_style or NAME_STYLE_DISPLAY_NAME, settings.jump_link or JUMP_LINK_MENTION
+def followed_look(settings: Settings) -> tuple[PostStyle.ValueType, NameStyle.ValueType, JumpLink.ValueType]:
+    """The style, the name and the link to the original as the posts follow them: an unset value as the copy, the
+    display name and the message link."""
+    return (
+        settings.post_style or POST_STYLE_COPY,
+        settings.name_style or NAME_STYLE_DISPLAY_NAME,
+        settings.jump_link or JUMP_LINK_MENTION,
+    )
 
 
 def typed_emojis(config: Config, kind: EmojiKind.ValueType, known: Mapping[int, hikari.CustomEmoji]) -> str:

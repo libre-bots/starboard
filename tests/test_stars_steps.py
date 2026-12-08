@@ -20,7 +20,6 @@ from librebots.starboard.v1.starboard_pb2 import (
     ON_POST_DELETED_FREEZE,
     ON_POST_DELETED_NOTHING,
     ON_POST_DELETED_REPOST,
-    POST_STYLE_FORWARD,
     REACT_ON_POST_NONE,
     REACT_ON_POST_UPVOTE,
     REACT_ON_POST_UPVOTE_DOWNVOTE,
@@ -503,14 +502,14 @@ async def test_settings_posts_cannot_follow_yet_are_logged_once_per_guild(
     engine: Engine, starred: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
 ) -> None:
     entries, _, _ = stars_hub
-    engine.configs[GUILD] = board_config(post_style=POST_STYLE_FORWARD)
+    engine.configs[GUILD] = board_config(reupload_attachments=True)
     entries.answers.extend(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()) for _ in range(2))
 
     with caplog.at_level(logging.INFO, logger="starboard.ext.stars.steps"):
         await engine.stars.count_report_and_act(EVENT)
         await engine.stars.count_report_and_act(EVENT)
 
-    assert caplog.text.count(f"Guild {GUILD} set post_style, which posts cannot follow yet") == 1
+    assert caplog.text.count(f"Guild {GUILD} set reupload_attachments, which posts cannot follow yet") == 1
     assert len(starred.edited_posts()) == 2
 
 

@@ -237,6 +237,18 @@ async def test_a_reaction_on_a_post_goes_to_the_original(
     assert entries.lookups == [GetEntryRequest(guild_id=GUILD, message_id=POST)] * 2
 
 
+@pytest.mark.parametrize("message_id", [POST, 601], ids=["forward", "count-message"])
+async def test_a_reaction_on_either_message_of_a_forward_goes_to_the_original(
+    routing: Routing, discord: Discord, stars_hub: StarsHub, message_id: int
+) -> None:
+    entries, _, _ = stars_hub
+    post = Post(channel_id=BOARD, message_id=POST, count_message_id=601)
+    entries.entries.append(Entry(guild_id=GUILD, message_id=ORIGINAL, channel_id=CHANNEL, post=post))
+
+    assert await routing.hand(added(discord, BOARD, message_id)) == [STARRED]
+    assert await routing.hand(removed(discord, BOARD, message_id)) == [STARRED, STARRED]
+
+
 async def test_a_reaction_on_another_message_in_the_board_channel_is_dropped(
     routing: Routing, discord: Discord, stars_hub: StarsHub
 ) -> None:

@@ -5,6 +5,7 @@ from unittest.mock import NonCallableMagicMock
 import hikari
 import pytest
 from google.protobuf.field_mask_pb2 import FieldMask
+from hub_fakes import default_config
 from librebots.starboard.v1.starboard_pb2 import (
     JUMP_LINK_BUTTON,
     JUMP_LINK_LINK,
@@ -12,6 +13,8 @@ from librebots.starboard.v1.starboard_pb2 import (
     NAME_STYLE_DISPLAY_NAME,
     NAME_STYLE_NICKNAME,
     NAME_STYLE_USERNAME,
+    POST_STYLE_COPY,
+    POST_STYLE_FORWARD,
     Config,
     JumpLink,
     NameStyle,
@@ -33,9 +36,13 @@ from settings_bot import (
     SettingsBot,
 )
 
+STYLES = "Choose how messages are posted"
 NAMES = "Choose the name posts show"
 JUMP_LINKS = "Choose how posts link to the message"
+STYLE = "### Post style\n-# How I post a message on the board: as a copy I build, or as a Discord forward."
+FORWARD_ONLY = "-# Forwards follow only the author's name, the mention and the link, in their count message."
 SETTINGS = [
+    STYLE,
     "### Author's name\n-# Which of the author's names the post shows.",
     "### Mention the author\n-# The post mentions the author without a ping instead of naming them.",
     "### Avatar\n-# The post shows the author's avatar beside their name.",
@@ -49,6 +56,10 @@ LIMITS = [
     "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
 ]
 PAGE = [POST_HEADER, *SETTINGS, *LIMITS]
+STYLE_OPTIONS = [
+    ("Copy", "POST_STYLE_COPY", "I build the post from the message: the author, the text, previews and images."),
+    ("Forward", "POST_STYLE_FORWARD", "A Discord forward of the message as it is now, with my count message below it."),
+]
 NAME_OPTIONS = [
     (
         "Nickname",
@@ -117,11 +128,13 @@ async def test_post_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
     assert screen.switch("Replied-to message") == ON_SWITCH
     assert screen.switch("Links as text") == OFF_SWITCH
     assert screen.switch("Text length") == ("Change limits", BUTTON_ICONS["edit"])
+    assert options(screen, STYLES) == STYLE_OPTIONS
     assert options(screen, NAMES) == NAME_OPTIONS
     assert options(screen, JUMP_LINKS) == JUMP_LINK_OPTIONS
+    assert picked(screen, STYLES) == ["Copy"]
     assert picked(screen, NAMES) == ["Display name"]
     assert picked(screen, JUMP_LINKS) == ["Message link"]
-    assert screen.rows == [[NAMES], [JUMP_LINKS], ["Back to overview"]]
+    assert screen.rows == [[STYLES], [NAMES], [JUMP_LINKS], ["Back to overview"]]
     assert screen.kinds[:2] == [hikari.ComponentType.TEXT_DISPLAY, hikari.ComponentType.SEPARATOR]
     assert screen.kinds[-2:] == [hikari.ComponentType.SEPARATOR, hikari.ComponentType.ACTION_ROW]
     assert screen.size <= 40
@@ -134,6 +147,7 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
         settings=Settings(
             guild_id=GUILD,
             required=3,
+            post_style=POST_STYLE_FORWARD,
             name_style=NAME_STYLE_NICKNAME,
             mention_author=True,
             jump_link=JUMP_LINK_BUTTON,
@@ -147,7 +161,11 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
     screen = await bot.command("post", locale=hikari.Locale.DE)
 
     assert screen.texts == [
-        f"# {POST_ICON} Post\n-# Wie ein Post aussieht: Name des Autors, Link, Vorschauen und Grenzen.",
+        f"# {POST_ICON} Post\n-# Wie ein Post aussieht: Kopie oder Weiterleitung, Name des Autors, Link, "
+        "Vorschauen und Grenzen.",
+        "### Art der Posts\n-# Wie ich eine Nachricht auf das Board bringe: als Kopie, die ich baue, oder als "
+        "Discord-Weiterleitung.",
+        "-# Für Weiterleitungen gelten nur Name des Autors, Erwähnung und Link, in ihrer Zählnachricht.",
         "### Name des Autors\n-# Welchen der Namen des Autors der Post zeigt.",
         "### Autor erwähnen\n-# Der Post erwähnt den Autor ohne Ping, statt ihn beim Namen zu nennen.",
         "### Avatar\n-# Der Post zeigt den Avatar des Autors neben seinem Namen.",
@@ -168,6 +186,8 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
         "Anzeigename",
         "Benutzername",
     ]
+    assert [label for label, _, _ in options(screen, "Art der Posts wählen")] == ["Kopie", "Weiterleitung"]
+    assert picked(screen, "Art der Posts wählen") == ["Weiterleitung"]
     assert picked(screen, "Namen für Posts wählen") == ["Spitzname"]
     assert [label for label, _, _ in options(screen, "Link zur Nachricht wählen")] == [
         "Button",
@@ -193,7 +213,8 @@ async def test_unset_choices_show_what_posts_follow(bot: SettingsBot, hub: FakeH
 
     screen = await bot.command("post")
 
-    assert screen.texts[:7] == [POST_HEADER, *SETTINGS]
+    assert screen.texts[:8] == [POST_HEADER, *SETTINGS]
+    assert picked(screen, STYLES) == ["Copy"]
     assert picked(screen, NAMES) == ["Display name"]
     assert picked(screen, JUMP_LINKS) == ["Message link"]
 
@@ -257,6 +278,43 @@ async def test_name_select_writes_only_its_field(
     screen = bot.updated_screen()
     assert screen.texts == PAGE
     assert picked(screen, NAMES) == [label]
+
+
+async def test_style_select_writes_only_its_field_and_says_what_forwards_follow(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    post = await bot.command("post")
+
+    await bot.click(post, STYLES, "POST_STYLE_FORWARD")
+
+    assert configs.updates == [
+        UpdateSettingsRequest(
+            settings=Settings(guild_id=GUILD, post_style=POST_STYLE_FORWARD),
+            update_mask=FieldMask(paths=["post_style"]),
+        )
+    ]
+    screen = bot.updated_screen()
+    assert screen.texts == [POST_HEADER, STYLE, FORWARD_ONLY, *SETTINGS[1:], *LIMITS]
+    assert picked(screen, STYLES) == ["Forward"]
+    assert screen.size <= 40
+
+
+async def test_style_select_writes_the_copy_back(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = default_config(GUILD)
+    configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+    post = await bot.command("post")
+    assert post.texts[2] == FORWARD_ONLY
+
+    await bot.click(post, STYLES, "POST_STYLE_COPY")
+
+    assert configs.updates == [
+        UpdateSettingsRequest(
+            settings=Settings(guild_id=GUILD, post_style=POST_STYLE_COPY), update_mask=FieldMask(paths=["post_style"])
+        )
+    ]
+    screen = bot.updated_screen()
+    assert screen.texts == PAGE
+    assert picked(screen, STYLES) == ["Copy"]
 
 
 @pytest.mark.parametrize(
@@ -345,7 +403,7 @@ async def test_limits_modal_writes_only_the_changed_limits(
     assert configs.updates == [written]
     screen = redrawn(submitted)
     assert screen.texts[0] == POST_HEADER
-    assert [text.split("\n")[2] for text in screen.texts[7:]] == [value.strip() for value in typed]
+    assert [text.split("\n")[2] for text in screen.texts[8:]] == [value.strip() for value in typed]
 
 
 async def test_limits_modal_without_changes_writes_nothing(bot: SettingsBot, hub: FakeHub) -> None:
@@ -355,7 +413,7 @@ async def test_limits_modal_without_changes_writes_nothing(bot: SettingsBot, hub
     submitted = await bot.submit(modal, "1000", "4", "04")
 
     assert configs.updates == []
-    assert redrawn(submitted).texts[7:] == LIMITS
+    assert redrawn(submitted).texts[8:] == LIMITS
 
 
 @pytest.mark.parametrize(
@@ -474,7 +532,7 @@ async def test_limits_modal_keeps_a_limit_someone_changed_since_it_opened(bot: S
 
     assert configs.updates == [limits(max_content=500)]
     assert configs.configs[GUILD].settings.max_images == 2
-    assert [text.split("\n")[2] for text in redrawn(submitted).texts[7:]] == ["500", "2", "4"]
+    assert [text.split("\n")[2] for text in redrawn(submitted).texts[8:]] == ["500", "2", "4"]
 
 
 async def test_limits_modal_writes_what_was_typed_over_a_limit_changed_since_it_opened(

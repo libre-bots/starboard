@@ -10,10 +10,12 @@ from librebots.kit import ApplicationEmojis, BotInfo, Catalog, GuildLanguages, G
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
+    POST_STYLE_FORWARD,
     Config,
     JumpLink,
     NameStyle,
     OnPostDeleted,
+    PostStyle,
     ReactOnPost,
     Settings,
 )
@@ -27,6 +29,7 @@ from starboard.ext.settings.pages import (
     NAME_STYLES,
     ON_POST_DELETED,
     POST_LIMITS,
+    POST_STYLES,
     REACT_ON_POST,
     Page,
     behaviour_page,
@@ -180,7 +183,14 @@ class Panel(risa.View):
                 return emojis_page(config, self.custom_emojis, catalog, icons, locale, accent, change, back)
             case Page.BEHAVIOUR:
                 on_post_deleted, react_on_post = followed_behaviour(settings)
-                edits = _switch_button(self.follow_edits, settings.sync_edits, catalog, icons, locale)
+                edits = _switch_button(
+                    self.follow_edits,
+                    settings.sync_edits,
+                    catalog,
+                    icons,
+                    locale,
+                    disabled=settings.post_style == POST_STYLE_FORWARD,
+                )
                 deletions = _switch_button(self.follow_deletions, settings.sync_deletes, catalog, icons, locale)
                 deleted_post = ui.TextSelect(
                     self.choose_on_post_deleted,
@@ -208,9 +218,24 @@ class Panel(risa.View):
                     ),
                     placeholder=catalog.text(locale, "starboard-panel.react-on-post"),
                 )
-                return behaviour_page(catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back)
+                return behaviour_page(
+                    config, catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back
+                )
             case Page.POST:
-                name_style, jump_link = followed_look(settings)
+                post_style, name_style, jump_link = followed_look(settings)
+                post_styles = ui.TextSelect(
+                    self.choose_post_style,
+                    *(
+                        ui.SelectOption(
+                            catalog.text(locale, key),
+                            PostStyle.Name(value),
+                            description=catalog.text(locale, f"{key}-hint"),
+                            default=value == post_style,
+                        )
+                        for value, key in POST_STYLES.items()
+                    ),
+                    placeholder=catalog.text(locale, "starboard-panel.post-style"),
+                )
                 name_styles = ui.TextSelect(
                     self.choose_name_style,
                     *(
@@ -252,6 +277,7 @@ class Panel(risa.View):
                     icons,
                     locale,
                     accent,
+                    post_styles,
                     name_styles,
                     mention,
                     avatar,
@@ -465,6 +491,18 @@ class Panel(risa.View):
         await ctx.rerender()
 
     @risa.handler
+    async def choose_post_style(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, post_style=PostStyle.Value(ctx.values[0]))
+        self.config = await update_settings(configs, reporter, bot, changed, ["post_style"])
+        await ctx.rerender()
+
+    @risa.handler
     async def choose_name_style(
         self,
         ctx: risa.ComponentContext,
@@ -581,6 +619,8 @@ def _switch_button(
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
+    *,
+    disabled: bool = False,
 ) -> ui.Button:
     # The button carries the value it writes, so a click on an outdated panel still flips the state it showed.
     return ui.Button(
@@ -588,6 +628,7 @@ def _switch_button(
         label=catalog.text(locale, "starboard-state.on" if on else "starboard-state.off"),
         emoji=icons.emoji("toggle_on" if on else "toggle_off"),
         style=hikari.ButtonStyle.SECONDARY,
+        disabled=disabled,
     )
 
 

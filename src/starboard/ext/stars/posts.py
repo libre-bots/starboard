@@ -8,8 +8,6 @@ from librebots.kit import Catalog
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
-    POST_STYLE_COPY,
-    POST_STYLE_UNSPECIFIED,
     REACT_ON_POST_NONE,
     REACT_ON_POST_UPVOTE,
     REACT_ON_POST_UPVOTE_DOWNVOTE,
@@ -17,12 +15,21 @@ from librebots.starboard.v1.starboard_pb2 import (
     EmojiKind,
     JumpLink,
     NameStyle,
+    Settings,
 )
 from risa import ui
 
 from starboard.ext.stars.counting import Counts
 
-__all__ = ["TEXT_LIMIT", "first_emoji", "post_layout", "post_reactions", "settings_not_built_yet"]
+__all__ = [
+    "TEXT_LIMIT",
+    "can_be_forwarded",
+    "count_message_layout",
+    "first_emoji",
+    "post_layout",
+    "post_reactions",
+    "settings_not_built_yet",
+]
 
 TEXT_LIMIT = 4000
 _GALLERY_LIMIT = 10
@@ -50,6 +57,12 @@ _REACTION_KINDS = {
     REACT_ON_POST_UPVOTE: (EMOJI_KIND_UP,),
     REACT_ON_POST_UPVOTE_DOWNVOTE: (EMOJI_KIND_UP, EMOJI_KIND_DOWN),
 }
+_FORWARDABLE_TYPES = (
+    hikari.MessageType.DEFAULT,
+    hikari.MessageType.REPLY,
+    hikari.MessageType.CHAT_INPUT,
+    hikari.MessageType.CONTEXT_MENU_COMMAND,
+)
 
 
 def post_layout(
@@ -74,32 +87,12 @@ def post_layout(
     """
     settings = config.settings
     author = original.author
-    match settings.name_style:
-        case NameStyle.NAME_STYLE_NICKNAME if member is not None:
-            name = member.display_name
-        case NameStyle.NAME_STYLE_USERNAME:
-            name = author.username
-        case _:
-            name = author.display_name or author.username
+    name, heading = _author_name_and_heading(original, member, settings)
     snapshot: MessageSnapshot | None = original.message_snapshots[0] if original.message_snapshots else None
     shown: hikari.Message | MessageSnapshot = snapshot or original
 
-    emoji = "" if plus is None else f"{plus.mention} "
-    link, jump = original.make_link(guild_id), catalog.text(locale, "starboard-post.jump")
-    jump_button: ui.LinkButton | None = None
-    match settings.jump_link:
-        case JumpLink.JUMP_LINK_BUTTON:
-            count_line = f"{emoji}**{counts.count}**"
-            jump_button = ui.LinkButton(link, label=jump)
-        case JumpLink.JUMP_LINK_LINK:
-            count_line = f"{emoji}**{counts.count}** | [{jump}]({link})"
-        case _:
-            count_line = f"{emoji}**{counts.count}** | {link}"
-    # A webhook has no user to mention.
-    if settings.mention_author and original.webhook_id is None:
-        heading = author.mention
-    else:
-        heading = f"**{_escape(_cut(name, _NAME_LIMIT))}**"
+    jump = catalog.text(locale, "starboard-post.jump")
+    count_line, jump_button = _count_line_and_button(original, guild_id, counts, settings, plus, jump)
     replied = original.referenced_message
     if settings.show_reply and original.type == hikari.MessageType.REPLY and replied is not None:
         replied_name = "" if replied.author is hikari.UNDEFINED else replied.author.display_name or ""
@@ -188,6 +181,40 @@ def post_layout(
     return [ui.TextDisplay(count_line), ui.Container(*children, accent_color=accent)]
 
 
+def count_message_layout(
+    original: hikari.Message,
+    member: hikari.Member | None,
+    guild_id: int,
+    counts: Counts,
+    config: Config,
+    plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
+    catalog: Catalog,
+    locale: str,
+    accent: int,
+) -> list[ui.TopLevelComponent]:
+    """The count message under the forward of `original`, with its texts in the guild's language `locale`.
+
+    A container with `plus`, the count and the link to the original, the author and the channel the message is in,
+    and, if the board wants one, a button to the original. The name and the link follow the board's settings as in
+    `post_layout`.
+    """
+    settings = config.settings
+    _, heading = _author_name_and_heading(original, member, settings)
+    jump = catalog.text(locale, "starboard-post.jump")
+    count_line, jump_button = _count_line_and_button(original, guild_id, counts, settings, plus, jump)
+    source = catalog.text(locale, "starboard-post.source", author=heading, channel=f"<#{original.channel_id}>")
+    children: list[ui.ContainerChild] = [ui.TextDisplay(f"{count_line}\n{source}")]
+    if jump_button is not None:
+        children.append(ui.Row(jump_button))
+    return [ui.Container(*children, accent_color=accent)]
+
+
+def can_be_forwarded(original: hikari.Message) -> bool:
+    """Whether Discord forwards `original`: a plain message, a reply or a command's answer, without a poll or an
+    activity."""
+    return original.type in _FORWARDABLE_TYPES and original.poll is None and original.activity is None
+
+
 def post_reactions(config: Config, original: hikari.Message) -> list[hikari.UnicodeEmoji | hikari.CustomEmoji]:
     """The emojis the bot reacts with on the post of `original`, as the board's "react on post" says."""
     kinds = _REACTION_KINDS.get(config.settings.react_on_post, (EMOJI_KIND_UP,))
@@ -219,11 +246,46 @@ def settings_not_built_yet(config: Config) -> list[str]:
     """The settings whose value the post cannot follow yet, so that it uses the default instead."""
     settings = config.settings
     differing = {
-        "post_style": settings.post_style not in (POST_STYLE_UNSPECIFIED, POST_STYLE_COPY),
         "reupload_attachments": settings.reupload_attachments,
         "tiers": bool(config.tiers),
     }
     return [name for name, differs in differing.items() if differs]
+
+
+def _author_name_and_heading(
+    original: hikari.Message, member: hikari.Member | None, settings: Settings
+) -> tuple[str, str]:
+    author = original.author
+    match settings.name_style:
+        case NameStyle.NAME_STYLE_NICKNAME if member is not None:
+            name = member.display_name
+        case NameStyle.NAME_STYLE_USERNAME:
+            name = author.username
+        case _:
+            name = author.display_name or author.username
+    # A webhook has no user to mention.
+    if settings.mention_author and original.webhook_id is None:
+        return name, author.mention
+    return name, f"**{_escape(_cut(name, _NAME_LIMIT))}**"
+
+
+def _count_line_and_button(
+    original: hikari.Message,
+    guild_id: int,
+    counts: Counts,
+    settings: Settings,
+    plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
+    jump: str,
+) -> tuple[str, ui.LinkButton | None]:
+    emoji = "" if plus is None else f"{plus.mention} "
+    link = original.make_link(guild_id)
+    match settings.jump_link:
+        case JumpLink.JUMP_LINK_BUTTON:
+            return f"{emoji}**{counts.count}**", ui.LinkButton(link, label=jump)
+        case JumpLink.JUMP_LINK_LINK:
+            return f"{emoji}**{counts.count}** | [{jump}]({link})", None
+        case _:
+            return f"{emoji}**{counts.count}** | {link}", None
 
 
 def _cut(text: str, limit: int) -> str:

@@ -14,7 +14,9 @@ from librebots.kit import Config, GuildReporter, Hub, connect_hub
 from librebots.starboard.v1.starboard_pb2 import (
     ENTRY_STATE_OFF,
     ENTRY_STATE_POSTED,
+    ON_POST_DELETED_FREEZE,
     ON_POST_DELETED_REPOST,
+    POST_STYLE_FORWARD,
     ConfirmPostDeletedRequest,
     ConfirmPostDeletedResponse,
     Entry,
@@ -169,3 +171,37 @@ async def test_mark_post_removed_posts_again_on_a_repost(starboard: Starboard) -
     entry = await starboard.entry(original)
     assert entry is not None
     assert (entry.state, entry.post.message_id) == (ENTRY_STATE_POSTED, again)
+
+
+async def test_a_forward_and_its_count_message_are_confirmed_and_found_by_either_id(starboard: Starboard) -> None:
+    starboard.engine.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+    original = await starboard.star()
+
+    (forward,) = sent(starboard)
+    entry = await starboard.entry(original)
+    assert entry is not None
+    assert entry.state == ENTRY_STATE_POSTED
+    assert (entry.post.channel_id, entry.post.message_id) == (BOARD, forward)
+    count_message = entry.post.count_message_id
+    assert count_message == forward + 1
+    assert await starboard.entry(forward) == entry
+    assert await starboard.entry(count_message) == entry
+
+
+async def test_deleting_the_count_message_of_a_forward_deletes_the_forward(starboard: Starboard) -> None:
+    starboard.engine.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+    starboard.engine.configs[GUILD].settings.on_post_deleted = ON_POST_DELETED_FREEZE
+    original = await starboard.star()
+    (forward,) = sent(starboard)
+    count_message = forward + 1
+    del starboard.discord.messages[count_message]
+
+    await starboard.engine.stars.run_step(
+        PostDeleted(guild_id=GUILD, channel_id=CHANNEL, message_id=original, post_id=count_message)
+    )
+
+    entry = await starboard.entry(original)
+    assert entry is not None
+    assert (entry.state, entry.HasField("post"), entry.flags.frozen) == (ENTRY_STATE_OFF, False, True)
+    assert forward not in starboard.discord.messages
+    assert forward not in await starboard.listed()

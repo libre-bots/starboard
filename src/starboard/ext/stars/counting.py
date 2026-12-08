@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import hikari
 import msgspec
 from librebots.starboard.v1.starboard_pb2 import EMOJI_KIND_DOWN, EMOJI_KIND_UP, Config, Emoji, Settings
@@ -19,17 +21,15 @@ class Counts(msgspec.Struct, frozen=True):
 
 
 async def count_stars(
-    rest: hikari.api.RESTClient, config: Config, original: hikari.Message, post: hikari.Message | None
+    rest: hikari.api.RESTClient, config: Config, original: hikari.Message, posts: Sequence[hikari.Message]
 ) -> Counts:
-    """Count, per board emoji, the people who reacted on the original or on its post, each once.
+    """Count, per board emoji, the people who reacted on the original or on the messages of its post, each once.
 
     Bots never count, the author only while self-stars are on. Super reactions count like normal ones.
     """
     author_id, self_stars = original.author.id, config.settings.self_stars
     reactors: list[set[hikari.Snowflake]] = [set() for _ in config.emojis]
-    for message in (original, post):
-        if message is None:
-            continue
+    for message in (original, *posts):
         for reaction in message.reactions:
             index = next(
                 (

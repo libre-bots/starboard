@@ -3,11 +3,13 @@ from __future__ import annotations
 import hikari
 import pytest
 from google.protobuf.field_mask_pb2 import FieldMask
+from hub_fakes import default_config
 from librebots.starboard.v1.starboard_pb2 import (
     ON_POST_DELETED_FREEZE,
     ON_POST_DELETED_NOTHING,
     ON_POST_DELETED_REPOST,
     ON_POST_DELETED_TRASH,
+    POST_STYLE_FORWARD,
     REACT_ON_POST_NONE,
     REACT_ON_POST_UPVOTE,
     REACT_ON_POST_UPVOTE_DOWNVOTE,
@@ -96,6 +98,45 @@ async def test_behaviour_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
     assert screen.kinds[:2] == [hikari.ComponentType.TEXT_DISPLAY, hikari.ComponentType.SEPARATOR]
     assert screen.kinds[-2:] == [hikari.ComponentType.SEPARATOR, hikari.ComponentType.ACTION_ROW]
     assert configs.updates == []
+
+
+async def test_follow_edits_is_shown_but_cannot_change_on_a_forward_board(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = default_config(GUILD)
+    configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+
+    screen = await bot.command("behaviour")
+
+    assert screen.texts == [
+        BEHAVIOUR_HEADER,
+        f"{EDITS}\n-# Forwards never change once they're posted, so they don't follow edits.",
+        DELETIONS,
+        ON_POST_DELETED,
+        REACTIONS_LINE,
+    ]
+    assert screen.switch("Follow edits") == ON_SWITCH
+    assert screen.sections["Follow edits"]["disabled"] is True
+    assert not screen.sections["Follow deletions"].get("disabled")
+    assert configs.updates == []
+
+
+async def test_follow_edits_can_change_on_a_copy_board(bot: SettingsBot, hub: FakeHub) -> None:
+    screen = await bot.command("behaviour")
+
+    assert not screen.sections["Follow edits"].get("disabled")
+
+
+async def test_the_forward_line_speaks_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = default_config(GUILD)
+    configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+
+    screen = await bot.command("behaviour", locale=hikari.Locale.DE)
+
+    assert screen.texts[1] == (
+        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihren Post an.\n"
+        "-# Weiterleitungen ändern sich nach dem Posten nie, deshalb übernehmen sie keine Bearbeitungen."
+    )
 
 
 async def test_behaviour_page_speaks_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
