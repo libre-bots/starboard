@@ -35,6 +35,8 @@ from settings_bot import (
     OFF_SWITCH,
     ON_SWITCH,
     OVERVIEW_HEADER,
+    POST_HEADER,
+    POST_ICON,
     STARBOARD,
     WARNING_ICON,
     FakeHub,
@@ -50,6 +52,7 @@ AREAS = [
     f"{COUNTING_ICON} Counting",
     f"{EMOJIS_ICON} Emojis",
     f"{BEHAVIOUR_ICON} Behaviour",
+    f"{POST_ICON} Post",
     f"{LANGUAGE_ICON} Language",
 ]
 OVERVIEW = [
@@ -58,6 +61,7 @@ OVERVIEW = [
     f"### {COUNTING_ICON} Counting\n-# How many reactions bring a message to the board, and which ones count.",
     f"### {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message.",
     f"### {BEHAVIOUR_ICON} Behaviour\n-# How posts follow their messages, and how I react to them.",
+    f"### {POST_ICON} Post\n-# How a post looks: the author's name, the link, previews and limits.",
     f"### {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see.",
 ]
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
@@ -120,7 +124,7 @@ async def test_overview_shows_every_area(bot: SettingsBot, hub: FakeHub) -> None
     assert [
         (screen.sections[area]["label"], screen.sections[area]["style"], screen.sections[area]["emoji"])
         for area in AREAS
-    ] == [("Open", hikari.ButtonStyle.SECONDARY, BUTTON_ICONS["open"])] * 5
+    ] == [("Open", hikari.ButtonStyle.SECONDARY, BUTTON_ICONS["open"])] * 6
     assert screen.kinds[:2] == [hikari.ComponentType.SECTION, hikari.ComponentType.SEPARATOR]
     assert screen.rows == []
     assert len(configs.reads) == 1
@@ -210,6 +214,18 @@ async def test_overview_leaves_room_for_two_more_areas(bot: SettingsBot, hub: Fa
             {"Follow edits": "On", "Follow deletions": "On"},
             [["Choose what happens to deleted posts"], ["Choose my reactions on posts"], ["Back to overview"]],
         ),
+        (
+            f"{POST_ICON} Post",
+            POST_HEADER,
+            {
+                "Mention the author": "Off",
+                "Avatar": "On",
+                "Replied-to message": "On",
+                "Links as text": "Off",
+                "Text length": "Change limits",
+            },
+            [["Choose the name posts show"], ["Choose how posts link to the message"], ["Back to overview"]],
+        ),
         (f"{LANGUAGE_ICON} Language", LANGUAGE_HEADER, {}, [["Choose a language"], ["Back to overview"]]),
     ],
 )
@@ -233,7 +249,9 @@ async def test_overview_opens_each_area(
     assert configs.updates == []
 
 
-@pytest.mark.parametrize(("area", "setting"), [("counting", "Reactions needed"), ("emojis", "Plus")])
+@pytest.mark.parametrize(
+    ("area", "setting"), [("counting", "Reactions needed"), ("emojis", "Plus"), ("post", "Text length")]
+)
 async def test_the_buttons_that_open_a_modal_carry_the_edit_icon(bot: SettingsBot, area: str, setting: str) -> None:
     screen = await bot.command(area)
 
@@ -765,6 +783,7 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
         f"### {COUNTING_ICON} Zählen\n-# Wie viele Reaktionen eine Nachricht aufs Board bringen und welche zählen.",
         f"### {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
         f"### {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
+        f"### {POST_ICON} Post\n-# Wie ein Post aussieht: Name des Autors, Link, Vorschauen und Grenzen.",
         f"### {LANGUAGE_ICON} Sprache\n-# Die Sprache, in der ich Nachrichten schreibe, die alle auf dem Server sehen.",
     ]
     assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"

@@ -33,9 +33,10 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
         "### Counting\n-# How many reactions bring a message to the board, and which ones count.",
         "### Emojis\n-# The reactions that count for or against a message.",
         "### Behaviour\n-# How posts follow their messages, and how I react to them.",
+        "### Post\n-# How a post looks: the author's name, the link, previews and limits.",
         "### Language\n-# The language I use for messages everyone on the server can see.",
     ]
-    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 5
+    assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 6
 
 
 @pytest.mark.parametrize(
@@ -78,11 +79,26 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
                 "# Behaviour\n-# How posts follow their messages, and how I react to them.",
                 "### Follow edits\n-# When someone edits a starred message, I edit its post to match.",
                 "### Follow deletions\n-# When someone deletes a starred message, I delete its post too.",
-                "### When a post is deleted\n-# When someone deletes a post, the message stops counting and stays off "
-                "the board.",
-                "### My reactions on posts\n-# When I post a message, I react to the post with the first plus emoji.",
+                "### When a post is deleted\n-# What happens when someone deletes a post on the board by hand.",
+                "### My reactions on posts\n-# Which emojis I react with on a post when I post a message.",
             ],
             ["On", "On", "Back to overview"],
+        ),
+        (
+            "Post",
+            [
+                "# Post\n-# How a post looks: the author's name, the link, previews and limits.",
+                "### Author's name\n-# Which of the author's names the post shows.",
+                "### Mention the author\n-# The post mentions the author without a ping instead of naming them.",
+                "### Avatar\n-# The post shows the author's avatar beside their name.",
+                "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers.",
+                "### Link to the message\n-# How the post links to the message it copies.",
+                "### Links as text\n-# The post leaves out link previews and keeps the links in its text.",
+                "### Text length\n```py\n1000\n```\n-# Longer text is cut at this many characters.",
+                "### Images\n```py\n4\n```\n-# A post shows at most this many images, videos and stickers.",
+                "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
+            ],
+            ["Off", "On", "On", "Off", "Change limits", "Back to overview"],
         ),
         (
             "Language",

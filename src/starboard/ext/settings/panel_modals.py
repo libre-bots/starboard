@@ -12,10 +12,19 @@ from risa import ui
 
 from starboard.ext.settings.emojis import change_emojis
 from starboard.ext.settings.hub_calls import update_settings
-from starboard.ext.settings.pages import Page, explain_refused_setting, refusal
-from starboard.ext.settings.panel import COUNTING_MODAL, EMOJIS_MODAL, MINUS, PLUS, REMOVE_AT, REQUIRED, Panel
+from starboard.ext.settings.pages import POST_LIMITS, Page, explain_refused_setting, refusal
+from starboard.ext.settings.panel import (
+    COUNTING_MODAL,
+    EMOJIS_MODAL,
+    LIMITS_MODAL,
+    MINUS,
+    PLUS,
+    REMOVE_AT,
+    REQUIRED,
+    Panel,
+)
 
-__all__ = ["change_counting_after_the_modal", "change_emojis_after_the_modal"]
+__all__ = ["change_counting_after_the_modal", "change_emojis_after_the_modal", "change_limits_after_the_modal"]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,7 +77,7 @@ async def change_counting_after_the_modal(
         await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
         return
     panel = Panel(page=Page.COUNTING, guild_id=guild_id, locale=str(locale))
-    await interaction.edit_initial_response(**await views.build(panel))
+    await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
 
 
 async def change_emojis_after_the_modal(
@@ -107,4 +116,86 @@ async def change_emojis_after_the_modal(
         await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
         return
     panel = Panel(page=Page.EMOJIS, guild_id=guild_id, locale=str(locale))
-    await interaction.edit_initial_response(**await views.build(panel))
+    await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
+
+
+async def change_limits_after_the_modal(
+    event: hikari.ModalInteractionCreateEvent,
+    views: risa.Client = lightbulb.di.INJECTED,
+    bot: hikari.GatewayBot = lightbulb.di.INJECTED,
+    configs: ConfigServiceStub = lightbulb.di.INJECTED,
+    reporter: GuildReporter = lightbulb.di.INJECTED,
+    catalog: Catalog = lightbulb.di.INJECTED,
+    icons: ApplicationEmojis = lightbulb.di.INJECTED,
+) -> None:
+    interaction = event.interaction
+    if interaction.custom_id.partition(":")[0] != LIMITS_MODAL:
+        return
+    guild_id = interaction.guild_id
+    if guild_id is None:
+        raise RuntimeError("the settings panel runs in servers only")
+    locale = interaction.locale
+    typed = {field.custom_id: field.value.strip() for row in interaction.components for field in row.components}
+    opened = dict(zip(POST_LIMITS, interaction.custom_id.split(":")[1:], strict=False))
+    # The panel stays on screen while the hub writes, and Discord drops an answer that comes after three seconds.
+    await interaction.create_initial_response(hikari.ResponseType.DEFERRED_MESSAGE_UPDATE)
+
+    refused: ui.Container | None = None
+    numbers: dict[str, int] = {}
+    for name, (lowest, highest, key) in POST_LIMITS.items():
+        value = typed.get(name, "")
+        if not value.isdecimal():
+            refused = refusal(catalog, icons, locale, "starboard-counting-not-a-number", value=value)
+            break
+        if not lowest <= int(value) <= highest:
+            refused = refusal(
+                catalog,
+                icons,
+                locale,
+                "starboard-post-limits-range",
+                limit=catalog.text(locale, key),
+                lowest=str(lowest),
+                highest=str(highest),
+                value=value,
+            )
+            break
+        numbers[name] = int(value)
+    if refused is None:
+        try:
+            # A limit left as it was opened stays out, so one another admin changed meanwhile is kept.
+            paths = [name for name, number in numbers.items() if str(number) != opened.get(name)]
+            changed = Settings(guild_id=guild_id)
+            for name in paths:
+                setattr(changed, name, numbers[name])
+            if paths:
+                await update_settings(configs, reporter, bot, changed, paths)
+        except HubUnavailableError:
+            refused = refusal(catalog, icons, locale, "kit-error-hub", hint=None)
+        except HubRequestError as exc:
+            refused = explain_refused_setting([exc], catalog, icons, locale)
+            if refused is None:
+                raise
+            _LOGGER.info("The hub refused the post limits of guild %s: %s", guild_id, exc.reason)
+
+    if refused is not None:
+        await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
+        return
+    panel = Panel(page=Page.POST, guild_id=guild_id, locale=str(locale))
+    await _show_the_page_again(interaction, views, panel, catalog, icons, locale)
+
+
+async def _show_the_page_again(
+    interaction: hikari.ModalInteraction,
+    views: risa.Client,
+    panel: Panel,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+) -> None:
+    try:
+        page = await views.build(panel)
+    except HubUnavailableError:
+        refused = refusal(catalog, icons, locale, "kit-error-hub", hint=None)
+        await interaction.execute(**ui.render(refused), flags=hikari.MessageFlag.EPHEMERAL)
+        return
+    await interaction.edit_initial_response(**page)

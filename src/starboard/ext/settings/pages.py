@@ -8,6 +8,12 @@ from librebots.kit import ApplicationEmojis, Catalog, HubRequestError
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
+    JUMP_LINK_BUTTON,
+    JUMP_LINK_LINK,
+    JUMP_LINK_MENTION,
+    NAME_STYLE_DISPLAY_NAME,
+    NAME_STYLE_NICKNAME,
+    NAME_STYLE_USERNAME,
     ON_POST_DELETED_FREEZE,
     ON_POST_DELETED_NOTHING,
     ON_POST_DELETED_REPOST,
@@ -18,6 +24,8 @@ from librebots.starboard.v1.starboard_pb2 import (
     Config,
     Emoji,
     EmojiKind,
+    JumpLink,
+    NameStyle,
     OnPostDeleted,
     ReactOnPost,
     Settings,
@@ -27,7 +35,10 @@ from risa import ui
 from starboard.ext.settings.checks import BOARD_PERMISSIONS
 
 __all__ = [
+    "JUMP_LINKS",
+    "NAME_STYLES",
     "ON_POST_DELETED",
+    "POST_LIMITS",
     "REACT_ON_POST",
     "RED",
     "Page",
@@ -38,9 +49,11 @@ __all__ = [
     "emojis_page",
     "explain_refused_setting",
     "followed_behaviour",
+    "followed_look",
     "language_page",
     "overview_page",
     "permissions_refusal",
+    "post_page",
     "refusal",
     "shown_emojis",
     "typed_emojis",
@@ -66,6 +79,22 @@ REACT_ON_POST = {
     REACT_ON_POST_UPVOTE: "starboard-react-on-post.upvote",
     REACT_ON_POST_UPVOTE_DOWNVOTE: "starboard-react-on-post.upvote-downvote",
 }
+NAME_STYLES = {
+    NAME_STYLE_NICKNAME: "starboard-name-style.nickname",
+    NAME_STYLE_DISPLAY_NAME: "starboard-name-style.display-name",
+    NAME_STYLE_USERNAME: "starboard-name-style.username",
+}
+JUMP_LINKS = {
+    JUMP_LINK_BUTTON: "starboard-jump-link.button",
+    JUMP_LINK_LINK: "starboard-jump-link.link",
+    JUMP_LINK_MENTION: "starboard-jump-link.mention",
+}
+# Each limit of a post by its setting: the lowest and the highest value the hub takes, and its catalog key.
+POST_LIMITS = {
+    "max_content": (1, 4000, "starboard-post-limits.content"),
+    "max_images": (0, 10, "starboard-post-limits.images"),
+    "max_embeds": (0, 10, "starboard-post-limits.embeds"),
+}
 
 
 class Page(enum.StrEnum):
@@ -74,6 +103,7 @@ class Page(enum.StrEnum):
     COUNTING = "counting"
     EMOJIS = "emojis"
     BEHAVIOUR = "behaviour"
+    POST = "post"
     LANGUAGE = "language"
 
 
@@ -83,6 +113,7 @@ _AREAS = {
     Page.COUNTING: "starboard-counting",
     Page.EMOJIS: "starboard-emojis",
     Page.BEHAVIOUR: "starboard-behaviour",
+    Page.POST: "starboard-post",
     Page.LANGUAGE: "starboard-language",
 }
 
@@ -275,7 +306,6 @@ def emojis_page(
 
 
 def behaviour_page(
-    config: Config,
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
@@ -286,38 +316,60 @@ def behaviour_page(
     reactions: ui.TextSelect,
     back: ui.Button,
 ) -> ui.Container:
-    settings = config.settings
-    on_post_deleted, react_on_post = followed_behaviour(settings)
-    edits_hint = "on-hint" if settings.sync_edits else "off-hint"
-    deletions_hint = "on-hint" if settings.sync_deletes else "off-hint"
     return ui.Container(
         _area_header(Page.BEHAVIOUR, catalog, icons, locale),
         ui.Separator(),
-        ui.Section(
-            _labelled_value(
-                catalog.text(locale, "starboard-sync-edits"),
-                f"-# {catalog.text(locale, f'starboard-sync-edits.{edits_hint}')}",
-            ),
-            accessory=edits,
-        ),
-        ui.Section(
-            _labelled_value(
-                catalog.text(locale, "starboard-sync-deletes"),
-                f"-# {catalog.text(locale, f'starboard-sync-deletes.{deletions_hint}')}",
-            ),
-            accessory=deletions,
-        ),
+        ui.Section(_explained_setting("starboard-sync-edits", catalog, locale), accessory=edits),
+        ui.Section(_explained_setting("starboard-sync-deletes", catalog, locale), accessory=deletions),
         ui.Separator(divider=False),
-        _labelled_value(
-            catalog.text(locale, "starboard-on-post-deleted"),
-            f"-# {catalog.text(locale, f'{ON_POST_DELETED[on_post_deleted]}-hint')}",
-        ),
+        _explained_setting("starboard-on-post-deleted", catalog, locale),
         ui.Row(deleted_post),
-        _labelled_value(
-            catalog.text(locale, "starboard-react-on-post"),
-            f"-# {catalog.text(locale, f'{REACT_ON_POST[react_on_post]}-hint')}",
-        ),
+        _explained_setting("starboard-react-on-post", catalog, locale),
         ui.Row(reactions),
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
+    )
+
+
+def post_page(
+    config: Config,
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    name_styles: ui.TextSelect,
+    mention: ui.Button,
+    avatar: ui.Button,
+    reply: ui.Button,
+    jump_links: ui.TextSelect,
+    links_as_text: ui.Button,
+    limits: ui.Button,
+    back: ui.Button,
+) -> ui.Container:
+    settings = config.settings
+    # Discord's highlighting colours numbers, which plain code blocks leave grey.
+    numbers = [
+        _labelled_value(
+            catalog.text(locale, key),
+            f"```py\n{getattr(settings, name)}\n```\n-# {catalog.text(locale, f'{key}-hint')}",
+        )
+        for name, (_, _, key) in POST_LIMITS.items()
+    ]
+    return ui.Container(
+        _area_header(Page.POST, catalog, icons, locale),
+        ui.Separator(),
+        _explained_setting("starboard-name-style", catalog, locale),
+        ui.Row(name_styles),
+        ui.Section(_explained_setting("starboard-mention-author", catalog, locale), accessory=mention),
+        ui.Section(_explained_setting("starboard-show-avatar", catalog, locale), accessory=avatar),
+        ui.Section(_explained_setting("starboard-show-reply", catalog, locale), accessory=reply),
+        ui.Separator(divider=False),
+        _explained_setting("starboard-jump-link", catalog, locale),
+        ui.Row(jump_links),
+        ui.Section(_explained_setting("starboard-links-as-text", catalog, locale), accessory=links_as_text),
+        ui.Separator(divider=False),
+        ui.Section(*numbers, accessory=limits),
         ui.Separator(),
         ui.Row(back),
         accent_color=accent,
@@ -348,6 +400,12 @@ def followed_behaviour(settings: Settings) -> tuple[OnPostDeleted.ValueType, Rea
     """What a post deleted by hand leads to and how the bot reacts on its posts, as the posts follow them: an unset
     value as nothing and the first plus emoji."""
     return settings.on_post_deleted or ON_POST_DELETED_NOTHING, settings.react_on_post or REACT_ON_POST_UPVOTE
+
+
+def followed_look(settings: Settings) -> tuple[NameStyle.ValueType, JumpLink.ValueType]:
+    """The name and the link to the original as the posts follow them: an unset value as the display name and the
+    message link."""
+    return settings.name_style or NAME_STYLE_DISPLAY_NAME, settings.jump_link or JUMP_LINK_MENTION
 
 
 def typed_emojis(config: Config, kind: EmojiKind.ValueType, known: Mapping[int, hikari.CustomEmoji]) -> str:
@@ -400,6 +458,10 @@ def _area_header(page: Page, catalog: Catalog, icons: ApplicationEmojis, locale:
 
 def _labelled_value(label: str, value: str) -> ui.TextDisplay:
     return ui.TextDisplay(f"### {label}\n{value}")
+
+
+def _explained_setting(key: str, catalog: Catalog, locale: hikari.Locale | str) -> ui.TextDisplay:
+    return _labelled_value(catalog.text(locale, key), f"-# {catalog.text(locale, f'{key}.hint')}")
 
 
 def _missing_permissions_warning(

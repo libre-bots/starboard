@@ -9,6 +9,7 @@ import hikari
 from librebots.kit import Catalog, GuildLanguages, HubError, HubUnavailableError, call_hub
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_UP,
+    NAME_STYLE_NICKNAME,
     ON_POST_DELETED_NOTHING,
     Action,
     Config,
@@ -353,13 +354,30 @@ class StarsToPosts:
         counts: Counts,
         plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
     ) -> list[ui.TopLevelComponent]:
-        """The post's layout in the guild's language; logs once per guild each setting the post cannot follow yet."""
+        """The post's layout in the guild's language; logs once per guild each setting the post cannot follow yet.
+
+        For the nickname it fetches the author as a member of the server; without one, such as for an author who left
+        or a failed request, the post names the author as without the setting.
+        """
         for name in settings_not_built_yet(config):
             if (guild_id, name) not in self._logged_settings:
                 self._logged_settings.add((guild_id, name))
                 _LOGGER.info("Guild %s set %s, which posts cannot follow yet; they use the default", guild_id, name)
+        member: hikari.Member | None = None
+        if config.settings.name_style == NAME_STYLE_NICKNAME and original.webhook_id is None:
+            # Without the members intent the cache keeps nicknames from whenever it saw the member.
+            try:
+                member = await self._bot.rest.fetch_member(guild_id, original.author.id)
+            except hikari.HTTPError as exc:
+                _LOGGER.warning(
+                    "Could not read author %s of message %s in guild %s: %s",
+                    original.author.id,
+                    original.id,
+                    guild_id,
+                    type(exc).__name__,
+                )
         locale = await self._languages.locale(guild_id)
-        return post_layout(original, guild_id, counts, config, plus, self._catalog, locale, self._accent)
+        return post_layout(original, member, guild_id, counts, config, plus, self._catalog, locale, self._accent)
 
     def _board_is_unchanged(self, guild_id: int, board: int) -> bool:
         config = self._configs.get(guild_id)

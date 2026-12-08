@@ -8,10 +8,6 @@ from librebots.kit import Catalog
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
-    JUMP_LINK_MENTION,
-    JUMP_LINK_UNSPECIFIED,
-    NAME_STYLE_DISPLAY_NAME,
-    NAME_STYLE_UNSPECIFIED,
     POST_STYLE_COPY,
     POST_STYLE_UNSPECIFIED,
     REACT_ON_POST_NONE,
@@ -19,6 +15,8 @@ from librebots.starboard.v1.starboard_pb2 import (
     REACT_ON_POST_UPVOTE_DOWNVOTE,
     Config,
     EmojiKind,
+    JumpLink,
+    NameStyle,
 )
 from risa import ui
 
@@ -56,6 +54,7 @@ _REACTION_KINDS = {
 
 def post_layout(
     original: hikari.Message,
+    member: hikari.Member | None,
     guild_id: int,
     counts: Counts,
     config: Config,
@@ -68,20 +67,41 @@ def post_layout(
 
     A line with `plus`, the count and the link to the original, then a container with the author's name and
     avatar, the replied-to message as a snippet, the text up to `max_content` characters, link previews in short, one
-    gallery with up to `max_images` images and the pictures of up to `max_embeds` embeds, and the time. The text is
-    cut further when the message would hold more than Discord's 4000 characters of text.
+    gallery with up to `max_images` images and the pictures of up to `max_embeds` embeds, the time and, if the board
+    wants one, a button to the original. The board's settings choose the name, the link and which parts show;
+    `member` is the author on the server, which the nickname needs. The text is cut further when the message would hold
+    more than Discord's 4000 characters of text.
     """
     settings = config.settings
     author = original.author
-    name = author.display_name or author.username
+    match settings.name_style:
+        case NameStyle.NAME_STYLE_NICKNAME if member is not None:
+            name = member.display_name
+        case NameStyle.NAME_STYLE_USERNAME:
+            name = author.username
+        case _:
+            name = author.display_name or author.username
     snapshot: MessageSnapshot | None = original.message_snapshots[0] if original.message_snapshots else None
     shown: hikari.Message | MessageSnapshot = snapshot or original
 
     emoji = "" if plus is None else f"{plus.mention} "
-    count_line = f"{emoji}**{counts.count}** | {original.make_link(guild_id)}"
-    heading = f"**{_escape(_cut(name, _NAME_LIMIT))}**"
+    link, jump = original.make_link(guild_id), catalog.text(locale, "starboard-post.jump")
+    jump_button: ui.LinkButton | None = None
+    match settings.jump_link:
+        case JumpLink.JUMP_LINK_BUTTON:
+            count_line = f"{emoji}**{counts.count}**"
+            jump_button = ui.LinkButton(link, label=jump)
+        case JumpLink.JUMP_LINK_LINK:
+            count_line = f"{emoji}**{counts.count}** | [{jump}]({link})"
+        case _:
+            count_line = f"{emoji}**{counts.count}** | {link}"
+    # A webhook has no user to mention.
+    if settings.mention_author and original.webhook_id is None:
+        heading = author.mention
+    else:
+        heading = f"**{_escape(_cut(name, _NAME_LIMIT))}**"
     replied = original.referenced_message
-    if original.type == hikari.MessageType.REPLY and replied is not None:
+    if settings.show_reply and original.type == hikari.MessageType.REPLY and replied is not None:
         replied_name = "" if replied.author is hikari.UNDEFINED else replied.author.display_name or ""
         label = catalog.text(locale, "starboard-post.reply", author=f"**{_escape(_cut(replied_name, _NAME_LIMIT))}**")
         snippet = _escape(_cut(" ".join((replied.content or "").split()), _SNIPPET_LIMIT))
@@ -113,7 +133,8 @@ def post_layout(
     content = shown.content or ""
     previews: list[str] = []
     embedded: list[ui.MediaGalleryItem] = []
-    for embed in shown.embeds[: settings.max_embeds]:
+    embeds = () if settings.links_as_text else shown.embeds[: settings.max_embeds]
+    for embed in embeds:
         # Discord plays a proxied video (a GIF, a video file) itself; a preview without text is an image link.
         if embed.video is not None and embed.video.proxy_url:
             video = embed.video.url
@@ -148,19 +169,22 @@ def post_layout(
     if only_a_link and (previews or embedded):
         content = ""
 
-    room = TEXT_LIMIT - sum(len(text) for text in (count_line, heading, *previews, files, when)) - 1
+    button_label = jump if jump_button is not None else ""
+    room = TEXT_LIMIT - sum(len(text) for text in (count_line, heading, *previews, files, when, button_label)) - 1
     content = _cut(content, min(settings.max_content, room))
-    text = f"{heading}\n{content}" if content else heading
+    text = ui.TextDisplay(f"{heading}\n{content}" if content else heading)
     avatar = ui.Thumbnail(
         str(author.display_avatar_url), description=catalog.text(locale, "starboard-post.avatar", author=name)
     )
-    children: list[ui.ContainerChild] = [ui.Section(ui.TextDisplay(text), accessory=avatar)]
+    children: list[ui.ContainerChild] = [ui.Section(text, accessory=avatar) if settings.show_avatar else text]
     children.extend(ui.TextDisplay(preview) for preview in previews)
     if media:
         children.append(ui.MediaGallery(*media))
     if files:
         children.append(ui.TextDisplay(files))
     children.append(ui.TextDisplay(when))
+    if jump_button is not None:
+        children.append(ui.Row(jump_button))
     return [ui.TextDisplay(count_line), ui.Container(*children, accent_color=accent)]
 
 
@@ -196,13 +220,7 @@ def settings_not_built_yet(config: Config) -> list[str]:
     settings = config.settings
     differing = {
         "post_style": settings.post_style not in (POST_STYLE_UNSPECIFIED, POST_STYLE_COPY),
-        "jump_link": settings.jump_link not in (JUMP_LINK_UNSPECIFIED, JUMP_LINK_MENTION),
-        "name_style": settings.name_style not in (NAME_STYLE_UNSPECIFIED, NAME_STYLE_DISPLAY_NAME),
-        "mention_author": settings.mention_author,
-        "show_avatar": not settings.show_avatar,
-        "show_reply": not settings.show_reply,
         "reupload_attachments": settings.reupload_attachments,
-        "links_as_text": settings.links_as_text,
         "tiers": bool(config.tiers),
     }
     return [name for name, differs in differing.items() if differs]
