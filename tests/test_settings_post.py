@@ -48,7 +48,7 @@ SETTINGS = [
     "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers.",
     "### Link to the message\n-# How the post links to the message it copies.",
     "### Links as text\n-# The post leaves out link previews and keeps the links in its text.",
-    "### Upload attachments again\n-# The post carries its own copies of the files, which outlast the message.",
+    "### Upload attachments again\n-# The post copies files within the upload limit; larger ones stay links.",
 ]
 LIMITS = [
     "### Text length\n```py\n1000\n```\n-# Longer text is cut at this many characters.",
@@ -172,7 +172,7 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
         "### Beantwortete Nachricht\n-# Der Post einer Antwort zeigt einen Ausschnitt der beantworteten Nachricht.",
         "### Link zur Nachricht\n-# Wie der Post auf die Nachricht verlinkt, die er zeigt.",
         "### Links als Text\n-# Der Post lässt Linkvorschauen weg und behält die Links in seinem Text.",
-        "### Anhänge neu hochladen\n-# Der Post trägt eigene Kopien der Dateien, die die Nachricht überdauern.",
+        "### Anhänge neu hochladen\n-# Der Post kopiert Dateien bis zur Upload-Grenze; größere bleiben Links.",
         "### Textlänge\n```py\n200\n```\n-# Längerer Text wird nach so vielen Zeichen gekürzt.",
         "### Bilder\n```py\n1\n```\n-# Ein Post zeigt höchstens so viele Bilder, Videos und Sticker.",
         "### Embeds\n```py\n0\n```\n-# Ein Post zeigt höchstens so viele Linkvorschauen und Embeds.",
