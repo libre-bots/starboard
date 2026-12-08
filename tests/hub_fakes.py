@@ -24,7 +24,8 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
     `reads`; `UpdateSettings` changes the masked settings of that config, and `SetEmojis` replaces its emojis. All
     three refuse a guild in `unregistered` once with `REASON_GUILD_NOT_REGISTERED`, as if the bot reported it right
     after; the two writes refuse with the reason in `refusal` when it is set. `SetTiers` replaces the tiers and shows
-    up in `tiers`; it refuses as `SetEmojis` does, and with `UNAVAILABLE` while `unavailable` is set. Each
+    up in `tiers`; it refuses as `SetEmojis` does, and with `UNAVAILABLE` while `unavailable` is set; a guild in
+    `unregistered_for_tiers` it refuses once as unregistered, while the other calls know it. Each
     `WatchConfig` stream shows up in `streams` as a queue: the test puts messages into it, a status code to end the
     stream with that error, or `None` to end it normally.
     """
@@ -39,6 +40,7 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         self.resets: list[starboard_pb2.ResetSettingsRequest] = []
         self.configs: dict[int, starboard_pb2.Config] = {}
         self.unregistered: set[int] = set()
+        self.unregistered_for_tiers: set[int] = set()
         self.refusal: str | None = None
         self.unavailable = False
         self.unreadable = False
@@ -80,8 +82,9 @@ class FakeConfigService(starboard_pb2_grpc.ConfigServiceServicer):
         self.tiers.append(request)
         if self.unavailable:
             await context.abort(grpc.StatusCode.UNAVAILABLE, "the hub is gone")
-        if request.guild_id in self.unregistered:
+        if request.guild_id in self.unregistered | self.unregistered_for_tiers:
             self.unregistered.discard(request.guild_id)
+            self.unregistered_for_tiers.discard(request.guild_id)
             await abort_with_reason(context, grpc.StatusCode.NOT_FOUND, "REASON_GUILD_NOT_REGISTERED")
         if self.refusal is not None:
             await abort_with_reason(context, grpc.StatusCode.INVALID_ARGUMENT, self.refusal)

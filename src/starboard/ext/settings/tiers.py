@@ -71,7 +71,8 @@ async def change_tier(
         if not typed_threshold.isdecimal():
             return refusal(catalog, icons, locale, "starboard-counting-not-a-number", value=typed_threshold)
         threshold = int(typed_threshold)
-        if not 1 <= threshold <= HIGHEST_THRESHOLD:
+        kept_threshold = bool(opened.threshold) and threshold == opened.threshold
+        if not kept_threshold and not 1 <= threshold <= HIGHEST_THRESHOLD:
             return refusal(
                 catalog,
                 icons,

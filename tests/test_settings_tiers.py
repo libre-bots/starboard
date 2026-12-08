@@ -164,11 +164,12 @@ async def test_the_edit_modal_shows_the_tier_and_how_to_remove_it(bot: SettingsB
 
     assert fire.title == "Edit tier"
     assert fire.custom_id == "starboard-tier:10:🔥:E24B4A"
-    assert [(field.get("value"), field["placeholder"], field["required"]) for field in fire.fields] == [
-        ("10", "Empty: remove this tier", False),
-        ("🔥", "Empty: the board emoji", False),
-        ("#E24B4A", "#RRGGBB, such as #EF9F27; empty: the bot colour", False),
+    assert [(field["label"], field.get("value"), field["required"]) for field in fire.fields] == [
+        ("From how many reactions (empty: remove)", "10", False),
+        ("Emoji", "🔥", False),
+        ("Colour", "#E24B4A", False),
     ]
+    assert all(len(field["label"]) <= 45 for field in fire.fields)
     assert party.custom_id == f"starboard-tier:25:{PARTY}:"
     assert [field.get("value") for field in party.fields] == ["25", "<:party:400>", None]
 
@@ -187,7 +188,8 @@ async def test_the_modals_speak_the_callers_language(bot: SettingsBot, hub: Fake
         ("Emoji", "Leer: das Board-Emoji"),
         ("Farbe", "#RRGGBB, zum Beispiel #EF9F27; leer: die Bot-Farbe"),
     ]
-    assert edited.fields[0]["placeholder"] == "Leer: diese Stufe entfernen"
+    assert edited.fields[0]["label"] == "Ab wie vielen Reaktionen (leer: entfernen)"
+    assert all(len(field["label"]) <= 45 for field in [*added.fields, *edited.fields])
 
 
 async def test_an_edit_modal_is_a_new_one_when_its_tier_changed(bot: SettingsBot, hub: FakeHub) -> None:
@@ -603,12 +605,12 @@ async def test_the_modal_says_when_the_hub_is_out_of_reach(bot: SettingsBot, hub
 async def test_an_unknown_guild_is_reported_and_its_tier_written(bot: SettingsBot, hub: FakeHub) -> None:
     configs, _, _ = hub
     modal = await add_modal(bot)
-    configs.unregistered.add(GUILD)
+    configs.unregistered_for_tiers.add(GUILD)
 
     submitted = await bot.submit(modal, "5", "🔥", "")
 
     bot.reporter.joined.assert_awaited_once_with(GUILD, preferred_locale="de", member_count=12)
-    assert configs.tiers == [written(Tier(threshold=5, emoji=Emoji(unicode="🔥")))]
+    assert configs.tiers == [written(Tier(threshold=5, emoji=Emoji(unicode="🔥")))] * 2
     assert redrawn(submitted).texts[1] == "### From 5 reactions\n🔥 · *bot colour*"
 
 
@@ -623,3 +625,27 @@ async def test_the_overview_opens_the_tiers(bot: SettingsBot, hub: FakeHub) -> N
     assert screen.texts == [TIERS_HEADER, "### From 10 reactions\n🔥 · `#E24B4A`"]
     await bot.click(screen, "Back to overview")
     assert bot.updated_screen().texts[0].startswith("# Starboard settings")
+
+
+async def test_a_tier_above_the_bots_range_opens_and_keeps_its_number(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, Tier(threshold=2_000_000_000, emoji=Emoji(unicode="🔥")))
+    modal = await edit_modal(bot, "From 2,000,000,000 reactions")
+
+    submitted = await bot.submit(modal, "2000000000", "🔥", "#E24B4A")
+
+    assert modal.fields[0]["max_length"] == 10
+    kept = Tier(threshold=2_000_000_000, emoji=Emoji(unicode="🔥"), color=0xE24B4A)
+    assert configs.tiers == [written(kept)]
+    assert redrawn(submitted).texts[0] == TIERS_HEADER
+
+
+async def test_a_new_number_above_the_bots_range_is_still_refused(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, Tier(threshold=2_000_000_000, emoji=Emoji(unicode="🔥")))
+    modal = await edit_modal(bot, "From 2,000,000,000 reactions")
+
+    submitted = await bot.submit(modal, "2000000001", "🔥", "")
+
+    assert refused(submitted).texts[0] == f"### {ERROR_ICON} Number out of range"
+    assert configs.tiers == []

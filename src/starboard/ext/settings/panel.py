@@ -656,7 +656,6 @@ class Panel(risa.View):
         self, ctx: risa.ComponentContext, threshold: int, catalog: Catalog = risa.INJECTED
     ) -> None:
         locale = self.locale
-        # A tier someone removed since the page was drawn opens as a new one.
         tier = next((tier for tier in self.config.tiers if threshold and tier.threshold == threshold), None)
         stored = Tier() if tier is None else tier
         stored_threshold = str(stored.threshold) if stored.threshold else ""
@@ -664,16 +663,12 @@ class Panel(risa.View):
         stored_color = f"#{stored.color:06X}" if stored.HasField("color") else ""
         number = hikari.impl.ModalActionRowBuilder().add_text_input(
             THRESHOLD,
-            catalog.text(locale, "starboard-tier-modal.threshold"),
-            placeholder=catalog.text(
-                locale,
-                "starboard-tier-modal.remove-hint" if tier else "starboard-post-modal.range",
-                lowest="1",
-                highest=str(HIGHEST_THRESHOLD),
-            ),
+            catalog.text(locale, "starboard-tier-modal.remove-label" if tier else "starboard-tier-modal.threshold"),
+            placeholder=catalog.text(locale, "starboard-post-modal.range", lowest="1", highest=str(HIGHEST_THRESHOLD)),
             value=stored_threshold or hikari.UNDEFINED,
             required=tier is None,
-            max_length=len(str(HIGHEST_THRESHOLD)),
+            # Another hub client may have stored a tier above the bot's own range.
+            max_length=max(len(str(HIGHEST_THRESHOLD)), len(stored_threshold)),
         )
         emoji = hikari.impl.ModalActionRowBuilder().add_text_input(
             EMOJI,
