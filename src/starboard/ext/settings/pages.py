@@ -353,6 +353,7 @@ def post_page(
     reply: ui.Button,
     jump_links: ui.TextSelect,
     links_as_text: ui.Button,
+    reupload: ui.Button,
     limits: ui.Button,
     back: ui.Button,
 ) -> ui.Container:
@@ -374,6 +375,7 @@ def post_page(
         )
         copy_look = (
             ui.Section(_explained_setting("starboard-links-as-text", catalog, locale), accessory=links_as_text),
+            ui.Section(_explained_setting("starboard-reupload-attachments", catalog, locale), accessory=reupload),
             ui.Separator(divider=False),
             ui.Section(*numbers, accessory=limits),
         )

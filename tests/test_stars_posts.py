@@ -26,7 +26,6 @@ from risa import ui
 from stars_bot import (
     ACCENT,
     AUTHOR,
-    CHANNEL,
     GUILD,
     LINK,
     ORIGINAL,
@@ -35,6 +34,7 @@ from stars_bot import (
     Discord,
     Engine,
     Post,
+    attachment,
     board_config,
     member,
     message,
@@ -65,19 +65,6 @@ POLL = {
 }
 
 
-def attachment(number: int, filename: str, content_type: str | None, **fields: Any) -> dict[str, Any]:
-    url = f"https://cdn.discordapp.com/attachments/{CHANNEL}/{number}/{filename}?ex=1&is=2&hm=3"
-    return {
-        "id": str(number),
-        "filename": filename,
-        "size": 1000,
-        "url": url,
-        "proxy_url": url.replace("cdn", "media"),
-        **({"content_type": content_type} if content_type else {}),
-        **fields,
-    }
-
-
 def picture(url: str, proxied: bool = True) -> dict[str, Any]:
     return {"url": url, **({"proxy_url": f"https://images-ext-1.discordapp.net/external/x/{url}"} if proxied else {})}
 
@@ -94,12 +81,13 @@ def shown(
     locale: str = "en-US",
     counts: Counts = THREE,
     member: hikari.Member | None = None,
+    uploads: dict[hikari.Snowflake, hikari.Resourceish] | None = None,
 ) -> Post:
     discord.add(payload)
     original = discord.entities.deserialize_message({**payload, "reactions": discord.reactions_of(int(payload["id"]))})
     config = config or board_config()
     plus = first_emoji(config, EMOJI_KIND_UP, original)
-    layout = post_layout(original, member, GUILD, counts, config, plus, engine.catalog, locale, ACCENT)
+    layout = post_layout(original, member, GUILD, counts, config, plus, engine.catalog, locale, ACCENT, uploads=uploads)
     return Post(ui.render(layout).components)
 
 
@@ -206,6 +194,45 @@ async def test_shows_images_videos_and_previews_in_one_gallery(engine: Engine, d
     assert [item.get("spoiler", False) for item in gallery] == [False, True, False, False, False]
     assert gallery[0]["description"] == "A cat"
     assert post.texts == ["**Alice**\nLook at this", "-# 📎 report.pdf", TIME]
+
+
+async def test_shows_uploaded_files_in_place_of_the_attachments(engine: Engine, discord: Discord) -> None:
+    files = [
+        attachment(1, "cat.png", "image/png", description="A cat"),
+        attachment(2, "SPOILER_dog.jpg", "image/jpeg"),
+        attachment(3, "clip.mp4", "video/mp4"),
+        attachment(4, "report.pdf", "application/pdf"),
+        attachment(5, "SPOILER_notes.txt", "text/plain"),
+        attachment(6, "big.zip", "application/zip"),
+    ]
+    uploads: dict[hikari.Snowflake, hikari.Resourceish] = {
+        hikari.Snowflake(1): hikari.Bytes(b"cat", "cat.png"),
+        hikari.Snowflake(2): hikari.Bytes(b"dog", "SPOILER_dog.jpg"),
+        hikari.Snowflake(4): hikari.URL("attachment://report.pdf"),
+        hikari.Snowflake(5): hikari.Bytes(b"notes", "SPOILER_notes.txt"),
+    }
+
+    post = shown(engine, discord, message(attachments=files), uploads=uploads)
+
+    (gallery,) = post.galleries
+    assert [item["media"]["url"] for item in gallery] == [
+        "attachment://cat.png",
+        "attachment://SPOILER_dog.jpg",
+        files[2]["url"],
+    ]
+    assert [item.get("spoiler", False) for item in gallery] == [False, True, False]
+    assert gallery[0]["description"] == "A cat"
+    assert post.files == [("attachment://report.pdf", False), ("attachment://SPOILER_notes.txt", True)]
+    assert post.uploaded == {"cat.png": b"cat", "SPOILER_dog.jpg": b"dog", "SPOILER_notes.txt": b"notes"}
+    assert post.texts == ["**Alice**\nLook at this", "-# 📎 big.zip", TIME]
+    assert post.kinds == [
+        hikari.ComponentType.SECTION,
+        hikari.ComponentType.MEDIA_GALLERY,
+        hikari.ComponentType.FILE,
+        hikari.ComponentType.FILE,
+        hikari.ComponentType.TEXT_DISPLAY,
+        hikari.ComponentType.TEXT_DISPLAY,
+    ]
 
 
 async def test_a_klipy_gif_shows_as_its_animated_thumbnail(engine: Engine, discord: Discord) -> None:
@@ -404,6 +431,7 @@ def test_a_custom_plus_emoji_nobody_used_yet_is_drawn_by_its_id(discord: Discord
     assert (emoji.id, emoji.mention) == (900, "<:e:900>")
 
 
+@pytest.mark.parametrize("uploaded", [False, True])
 @pytest.mark.parametrize("max_images", [0, 4, 10])
 @pytest.mark.parametrize(
     "look",
@@ -411,7 +439,7 @@ def test_a_custom_plus_emoji_nobody_used_yet_is_drawn_by_its_id(discord: Discord
     ids=["message-link", "button", "link-and-mention"],
 )
 async def test_stays_within_discords_limits(
-    engine: Engine, discord: Discord, max_images: int, look: dict[str, Any]
+    engine: Engine, discord: Discord, max_images: int, look: dict[str, Any], uploaded: bool
 ) -> None:
     config = board_config(max_content=4000, max_images=max_images, max_embeds=10, **look)
     config.ClearField("emojis")
@@ -430,6 +458,9 @@ async def test_stays_within_discords_limits(
     ]
     files = [attachment(number, f"{'_' * 60}{number}.png", "image/png") for number in range(10)]
     files += [attachment(100 + number, f"{'*' * 60}{number}.zip", "application/zip") for number in range(10)]
+    uploads: dict[hikari.Snowflake, hikari.Resourceish] = {
+        hikari.Snowflake(file["id"]): hikari.Bytes(b"data", file["filename"]) for file in files if uploaded
+    }
 
     post = shown(
         engine,
@@ -444,13 +475,16 @@ async def test_stays_within_discords_limits(
         ),
         config=config,
         counts=Counts(upvotes=1000, downvotes=0),
+        uploads=uploads,
     )
 
     assert post.text_length <= TEXT_LIMIT
     assert post.size <= 40
     (gallery,) = post.galleries
     assert len(gallery) == 10
-    assert post.media[:max_images] == [file["url"] for file in files[:max_images]]
+    shown_files = [f"attachment://{file['filename']}" if uploaded else file["url"] for file in files[:max_images]]
+    assert post.media[:max_images] == shown_files
+    assert len(post.files) == (10 if uploaded else 0)
     assert post.texts[0].endswith("…")
 
 
@@ -462,16 +496,17 @@ def test_names_the_settings_posts_cannot_follow_yet() -> None:
         show_avatar=False,
         show_reply=False,
         links_as_text=True,
+        reupload_attachments=True,
         max_content=1,
         max_images=0,
         max_embeds=0,
     )
-    config = board_config(post_style=POST_STYLE_FORWARD, reupload_attachments=True)
+    config = board_config(post_style=POST_STYLE_FORWARD)
     config.tiers.append(Tier(threshold=5, color=0xFFFFFF))
 
     assert settings_not_built_yet(board_config()) == []
     assert settings_not_built_yet(look) == []
-    assert settings_not_built_yet(config) == ["reupload_attachments", "tiers"]
+    assert settings_not_built_yet(config) == ["tiers"]
 
 
 async def test_keeps_a_link_whose_media_finds_no_room_in_the_gallery(engine: Engine, discord: Discord) -> None:
