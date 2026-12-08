@@ -337,6 +337,7 @@ name = "librebots-starboard"
 version = "0.0.0"
 source = { editable = "." }
 dependencies = [
+    { name = "aiohttp" },
     { name = "emoji" },
     { name = "hikari" },
     { name = "hikari-lightbulb" },
@@ -356,6 +357,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "emoji", specifier = ">=2.16.0" },
     { name = "hikari", specifier = ">=2.7.0" },
     { name = "hikari-lightbulb", specifier = ">=3.2.7" },

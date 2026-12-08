@@ -39,6 +39,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     RemoveEntryRequest,
     ReportStarsRequest,
     ReportStarsResponse,
+    Tier,
 )
 from stars_bot import (
     AUTHOR,
@@ -502,14 +503,15 @@ async def test_settings_posts_cannot_follow_yet_are_logged_once_per_guild(
     engine: Engine, starred: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
 ) -> None:
     entries, _, _ = stars_hub
-    engine.configs[GUILD] = board_config(reupload_attachments=True)
+    engine.configs[GUILD] = board_config()
+    engine.configs[GUILD].tiers.append(Tier(threshold=5, color=0xFFFFFF))
     entries.answers.extend(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with_post()) for _ in range(2))
 
     with caplog.at_level(logging.INFO, logger="starboard.ext.stars.steps"):
         await engine.stars.count_report_and_act(EVENT)
         await engine.stars.count_report_and_act(EVENT)
 
-    assert caplog.text.count(f"Guild {GUILD} set reupload_attachments, which posts cannot follow yet") == 1
+    assert caplog.text.count(f"Guild {GUILD} set tiers, which posts cannot follow yet") == 1
     assert len(starred.edited_posts()) == 2
 
 

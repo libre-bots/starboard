@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
 import hikari
 from hikari.messages import MessageSnapshot
@@ -29,6 +30,7 @@ __all__ = [
     "post_layout",
     "post_reactions",
     "settings_not_built_yet",
+    "shown_attachments",
 ]
 
 TEXT_LIMIT = 4000
@@ -75,6 +77,8 @@ def post_layout(
     catalog: Catalog,
     locale: str,
     accent: int,
+    *,
+    uploads: Mapping[hikari.Snowflake, hikari.Resourceish] | None = None,
 ) -> list[ui.TopLevelComponent]:
     """The post of `original` on the board, with its texts in the guild's language `locale`.
 
@@ -83,9 +87,12 @@ def post_layout(
     gallery with up to `max_images` images and the pictures of up to `max_embeds` embeds, the time and, if the board
     wants one, a button to the original. The board's settings choose the name, the link and which parts show;
     `member` is the author on the server, which the nickname needs. The text is cut further when the message would hold
-    more than Discord's 4000 characters of text.
+    more than Discord's 4000 characters of text. `uploads` holds the files sent with the post in place of the original's
+    attachments, by attachment id: images and videos among them show in the gallery, other files as files of the post
+    instead of in the line of names.
     """
     settings = config.settings
+    uploads = uploads or {}
     author = original.author
     name, heading = _author_name_and_heading(original, member, settings)
     snapshot: MessageSnapshot | None = original.message_snapshots[0] if original.message_snapshots else None
@@ -105,15 +112,12 @@ def post_layout(
     stamp = f"<t:{int(original.timestamp.timestamp())}:f>"
     when = f"-# {stamp}" if snapshot is None else f"-# {catalog.text(locale, 'starboard-post.forwarded')} · {stamp}"
 
-    media_files = [
-        attachment
-        for attachment in shown.attachments
-        if (attachment.media_type or "").startswith(_MEDIA_TYPES)
-        or attachment.filename.lower().endswith(_MEDIA_SUFFIXES)
-    ]
+    media_files, other_files = shown_attachments(original, settings.max_images)
     media = [
         ui.MediaGalleryItem(
-            attachment.url, description=attachment.description, spoiler=attachment.filename.startswith("SPOILER_")
+            uploads.get(attachment.id, attachment.url),
+            description=attachment.description,
+            spoiler=attachment.filename.startswith("SPOILER_"),
         )
         for attachment in media_files
     ]
@@ -123,8 +127,13 @@ def post_layout(
         if sticker.format_type != hikari.StickerFormatType.LOTTIE
     )
     media = media[: settings.max_images]
-    other_files = [_escape(attachment.filename) for attachment in shown.attachments if attachment not in media_files]
-    files = _cut(f"-# 📎 {' · '.join(other_files)}", _FILES_LIMIT) if other_files else ""
+    attached = [
+        ui.File(uploads[attachment.id], spoiler=attachment.filename.startswith("SPOILER_"))
+        for attachment in other_files
+        if attachment.id in uploads
+    ]
+    named = [_escape(attachment.filename) for attachment in other_files if attachment.id not in uploads]
+    files = _cut(f"-# 📎 {' · '.join(named)}", _FILES_LIMIT) if named else ""
 
     content = shown.content or ""
     previews: list[str] = []
@@ -176,6 +185,7 @@ def post_layout(
     children.extend(ui.TextDisplay(preview) for preview in previews)
     if media:
         children.append(ui.MediaGallery(*media))
+    children.extend(attached)
     if files:
         children.append(ui.TextDisplay(files))
     children.append(ui.TextDisplay(when))
@@ -242,11 +252,26 @@ def first_emoji(
     return reacted or hikari.CustomEmoji(id=hikari.Snowflake(first.custom_id), name="e", is_animated=False)
 
 
+def shown_attachments(
+    original: hikari.Message, max_images: int
+) -> tuple[list[hikari.Attachment], list[hikari.Attachment]]:
+    """The attachments a copy of `original` shows: its images and videos up to `max_images`, and its other files.
+
+    A forward's attachments are those of the message it forwards.
+    """
+    shown: hikari.Message | MessageSnapshot = original.message_snapshots[0] if original.message_snapshots else original
+    media = [
+        attachment
+        for attachment in shown.attachments
+        if (attachment.media_type or "").startswith(_MEDIA_TYPES)
+        or attachment.filename.lower().endswith(_MEDIA_SUFFIXES)
+    ]
+    return media[:max_images], [attachment for attachment in shown.attachments if attachment not in media]
+
+
 def settings_not_built_yet(config: Config) -> list[str]:
     """The settings whose value the post cannot follow yet, so that it uses the default instead."""
-    settings = config.settings
     differing = {
-        "reupload_attachments": settings.reupload_attachments,
         "tiers": bool(config.tiers),
     }
     return [name for name, differs in differing.items() if differs]

@@ -69,6 +69,20 @@ def message(
     }
 
 
+def attachment(number: int, filename: str, content_type: str | None, **fields: Any) -> dict[str, Any]:
+    """An attachment as Discord's REST API sends it, 1000 bytes large unless `fields` say otherwise."""
+    url = f"https://cdn.discordapp.com/attachments/{CHANNEL}/{number}/{filename}?ex=1&is=2&hm=3"
+    return {
+        "id": str(number),
+        "filename": filename,
+        "size": 1000,
+        "url": url,
+        "proxy_url": url.replace("cdn", "media"),
+        **({"content_type": content_type} if content_type else {}),
+        **fields,
+    }
+
+
 def member(user_id: int, name: str, nick: str | None) -> dict[str, Any]:
     """A server member as Discord's REST API sends it."""
     return {"user": user(user_id, name), "nick": nick, "roles": [], "joined_at": WHEN, "deaf": False, "mute": False}
@@ -270,20 +284,25 @@ class Discord:
 
 class Post:
     """What a post shows: the count line above it, and in its container the accent, the texts in order, the media of
-    its galleries, its thumbnail and the labels and URLs of its link buttons."""
+    its galleries, its files with whether each is a spoiler, its thumbnail and the labels and URLs of its link buttons.
+    `uploaded` holds the data of the files it uploads by their names."""
 
     def __init__(self, components: Sequence[hikari.api.ComponentBuilder]) -> None:
         line, container = components
         line_payload, _ = line.build()
         assert line_payload["type"] == hikari.ComponentType.TEXT_DISPLAY
         self.count_line: str = line_payload["content"]
-        self.payload, _ = container.build()
+        self.payload, resources = container.build()
+        self.uploaded = {
+            resource.filename: resource.data for resource in resources if isinstance(resource, hikari.Bytes)
+        }
         self.accent = self.payload.get("accent_color")
         self.kinds: list[hikari.ComponentType] = []
         self.texts: list[str] = []
         self.media: list[str] = []
         self.thumbnail: dict[str, Any] = {}
         self.buttons: list[tuple[str, str]] = []
+        self.files: list[tuple[str, bool]] = []
         for child in self.payload["components"]:
             self.kinds.append(hikari.ComponentType(child["type"]))
             if child["type"] == hikari.ComponentType.TEXT_DISPLAY:
@@ -293,6 +312,8 @@ class Post:
                 self.thumbnail = child["accessory"]
             elif child["type"] == hikari.ComponentType.MEDIA_GALLERY:
                 self.media.extend(item["media"]["url"] for item in child["items"])
+            elif child["type"] == hikari.ComponentType.FILE:
+                self.files.append((child["file"]["url"], child["spoiler"]))
             elif child["type"] == hikari.ComponentType.ACTION_ROW:
                 self.buttons.extend((button["label"], button["url"]) for button in child["components"])
         self.galleries = [
@@ -359,6 +380,23 @@ class Clock:
         return [seconds for seconds, _ in woken]
 
 
+class Downloads:
+    """Stands in for hikari's download of an attachment: returns made-up data and keeps the ids it was asked for.
+
+    A download of an attachment in `failing` fails with that error.
+    """
+
+    def __init__(self) -> None:
+        self.ids: list[int] = []
+        self.failing: dict[int, Exception] = {}
+
+    async def download(self, attachment: hikari.Attachment) -> bytes:
+        self.ids.append(int(attachment.id))
+        if (error := self.failing.get(int(attachment.id))) is not None:
+            raise error
+        return f"data of {attachment.filename}".encode()
+
+
 class Pauses:
     """Stands in for asyncio.sleep where a test only checks how long the code would have waited."""
 
@@ -392,6 +430,7 @@ class Engine:
         self.texts = create_autospec(Catalog, instance=True)
         self.texts.text.side_effect = self.catalog.text
         self.pauses = Pauses()
+        self.downloads = Downloads()
         self.entries = EntryServiceStub(hub.channel)
         self.stars = StarsToPosts(
             discord.bot,
@@ -401,6 +440,7 @@ class Engine:
             self.texts,
             ACCENT,
             sleep=self.pauses.sleep,
+            download=self.downloads.download,
         )
 
 
