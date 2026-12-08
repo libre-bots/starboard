@@ -77,7 +77,8 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Behaviour",
             [
                 "# Behaviour\n-# How posts follow their messages, and how I react to them.",
-                "### Follow edits\n-# When someone edits a starred message, I edit its post to match.",
+                "### Follow edits\n-# When someone edits a starred message, I edit its copied post to match; "
+                "forwards never change.",
                 "### Follow deletions\n-# When someone deletes a starred message, I delete its post too.",
                 "### When a post is deleted\n-# What happens when someone deletes a post on the board by hand.",
                 "### My reactions on posts\n-# Which emojis I react with on a post when I post a message.",

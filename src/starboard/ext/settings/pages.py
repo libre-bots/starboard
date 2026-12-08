@@ -314,7 +314,6 @@ def emojis_page(
 
 
 def behaviour_page(
-    config: Config,
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
@@ -325,17 +324,10 @@ def behaviour_page(
     reactions: ui.TextSelect,
     back: ui.Button,
 ) -> ui.Container:
-    following_edits = _explained_setting("starboard-sync-edits", catalog, locale)
-    if config.settings.post_style == POST_STYLE_FORWARD:
-        following_edits = _labelled_value(
-            catalog.text(locale, "starboard-sync-edits"),
-            f"-# {catalog.text(locale, 'starboard-sync-edits.hint')}\n"
-            f"-# {catalog.text(locale, 'starboard-sync-edits.forward')}",
-        )
     return ui.Container(
         _area_header(Page.BEHAVIOUR, catalog, icons, locale),
         ui.Separator(),
-        ui.Section(following_edits, accessory=edits),
+        ui.Section(_explained_setting("starboard-sync-edits", catalog, locale), accessory=edits),
         ui.Section(_explained_setting("starboard-sync-deletes", catalog, locale), accessory=deletions),
         ui.Separator(divider=False),
         _explained_setting("starboard-on-post-deleted", catalog, locale),

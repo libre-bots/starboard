@@ -116,7 +116,7 @@ def counted(
     config = config or board_config()
     plus = first_emoji(config, EMOJI_KIND_UP, original)
     line, rows = count_message_content(original, member, GUILD, THREE, config, plus, engine.catalog, locale)
-    return CountMessage(line, {"components": rows})
+    return CountMessage(line, rows)
 
 
 async def test_shows_the_count_above_and_the_message_with_its_time_below(engine: Engine, discord: Discord) -> None:
@@ -677,7 +677,7 @@ async def test_a_count_message_links_to_the_original_as_the_board_says(
     ids=["display-name", "mention", "username", "nickname", "nickname-mention"],
 )
 async def test_a_count_message_names_the_author_as_the_board_says(
-    engine: Engine, discord: Discord, settings: dict[str, Any], author: str
+    engine: Engine, discord: Discord, settings: dict[str, bool | NameStyle.ValueType], author: str
 ) -> None:
     nickname = discord.entities.deserialize_member(member(AUTHOR, "alice", "Ally_*"), guild_id=hikari.Snowflake(GUILD))
 

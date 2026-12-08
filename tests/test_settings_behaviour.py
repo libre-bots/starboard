@@ -35,7 +35,9 @@ from settings_bot import (
 
 DELETED_POSTS = "Choose what happens to deleted posts"
 REACTIONS = "Choose my reactions on posts"
-EDITS = "### Follow edits\n-# When someone edits a starred message, I edit its post to match."
+EDITS = (
+    "### Follow edits\n-# When someone edits a starred message, I edit its copied post to match; forwards never change."
+)
 DELETIONS = "### Follow deletions\n-# When someone deletes a starred message, I delete its post too."
 ON_POST_DELETED = "### When a post is deleted\n-# What happens when someone deletes a post on the board by hand."
 REACTIONS_LINE = "### My reactions on posts\n-# Which emojis I react with on a post when I post a message."
@@ -100,43 +102,22 @@ async def test_behaviour_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
     assert configs.updates == []
 
 
-async def test_follow_edits_is_shown_but_cannot_change_on_a_forward_board(bot: SettingsBot, hub: FakeHub) -> None:
+async def test_follow_edits_stays_a_switch_on_a_forward_board(bot: SettingsBot, hub: FakeHub) -> None:
     configs, _, _ = hub
     configs.configs[GUILD] = default_config(GUILD)
     configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+    behaviour = await bot.command("behaviour")
 
-    screen = await bot.command("behaviour")
+    assert behaviour.texts == PAGE
+    assert not behaviour.sections["Follow edits"].get("disabled")
+    await bot.click(behaviour, "Follow edits")
 
-    assert screen.texts == [
-        BEHAVIOUR_HEADER,
-        f"{EDITS}\n-# Forwards never change once they're posted, so they don't follow edits.",
-        DELETIONS,
-        ON_POST_DELETED,
-        REACTIONS_LINE,
+    assert configs.updates == [
+        UpdateSettingsRequest(
+            settings=Settings(guild_id=GUILD, sync_edits=False), update_mask=FieldMask(paths=["sync_edits"])
+        )
     ]
-    assert screen.switch("Follow edits") == ON_SWITCH
-    assert screen.sections["Follow edits"]["disabled"] is True
-    assert not screen.sections["Follow deletions"].get("disabled")
-    assert configs.updates == []
-
-
-async def test_follow_edits_can_change_on_a_copy_board(bot: SettingsBot, hub: FakeHub) -> None:
-    screen = await bot.command("behaviour")
-
-    assert not screen.sections["Follow edits"].get("disabled")
-
-
-async def test_the_forward_line_speaks_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
-    configs, _, _ = hub
-    configs.configs[GUILD] = default_config(GUILD)
-    configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
-
-    screen = await bot.command("behaviour", locale=hikari.Locale.DE)
-
-    assert screen.texts[1] == (
-        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihren Post an.\n"
-        "-# Weiterleitungen ändern sich nach dem Posten nie, deshalb übernehmen sie keine Bearbeitungen."
-    )
+    assert bot.updated_screen().switch("Follow edits") == OFF_SWITCH
 
 
 async def test_behaviour_page_speaks_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
@@ -156,7 +137,8 @@ async def test_behaviour_page_speaks_the_callers_language(bot: SettingsBot, hub:
 
     assert screen.texts == [
         f"# {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
-        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihren Post an.",
+        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihren kopierten Post "
+        "an; Weiterleitungen ändern sich nie.",
         "### Löschungen übernehmen\n-# Löscht jemand eine Nachricht mit Sternen, lösche ich auch ihren Post.",
         "### Wenn ein Post gelöscht wird\n-# Was geschieht, wenn jemand einen Post auf dem Board von Hand löscht.",
         "### Meine Reaktionen auf Posts\n-# Womit ich auf einen Post reagiere, wenn ich eine Nachricht poste.",

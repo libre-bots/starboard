@@ -10,7 +10,6 @@ from librebots.kit import ApplicationEmojis, BotInfo, Catalog, GuildLanguages, G
 from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_DOWN,
     EMOJI_KIND_UP,
-    POST_STYLE_FORWARD,
     Config,
     JumpLink,
     NameStyle,
@@ -183,14 +182,7 @@ class Panel(risa.View):
                 return emojis_page(config, self.custom_emojis, catalog, icons, locale, accent, change, back)
             case Page.BEHAVIOUR:
                 on_post_deleted, react_on_post = followed_behaviour(settings)
-                edits = _switch_button(
-                    self.follow_edits,
-                    settings.sync_edits,
-                    catalog,
-                    icons,
-                    locale,
-                    disabled=settings.post_style == POST_STYLE_FORWARD,
-                )
+                edits = _switch_button(self.follow_edits, settings.sync_edits, catalog, icons, locale)
                 deletions = _switch_button(self.follow_deletions, settings.sync_deletes, catalog, icons, locale)
                 deleted_post = ui.TextSelect(
                     self.choose_on_post_deleted,
@@ -218,9 +210,7 @@ class Panel(risa.View):
                     ),
                     placeholder=catalog.text(locale, "starboard-panel.react-on-post"),
                 )
-                return behaviour_page(
-                    config, catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back
-                )
+                return behaviour_page(catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back)
             case Page.POST:
                 post_style, name_style, jump_link = followed_look(settings)
                 post_styles = ui.TextSelect(
@@ -619,8 +609,6 @@ def _switch_button(
     catalog: Catalog,
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
-    *,
-    disabled: bool = False,
 ) -> ui.Button:
     # The button carries the value it writes, so a click on an outdated panel still flips the state it showed.
     return ui.Button(
@@ -628,7 +616,6 @@ def _switch_button(
         label=catalog.text(locale, "starboard-state.on" if on else "starboard-state.off"),
         emoji=icons.emoji("toggle_on" if on else "toggle_off"),
         style=hikari.ButtonStyle.SECONDARY,
-        disabled=disabled,
     )
 
 

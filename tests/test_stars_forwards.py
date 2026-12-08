@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 import hikari
@@ -152,7 +153,9 @@ async def test_a_count_message_and_its_forward_stand_together_on_the_board(
             await release.wait()
         return await forward(channel_id, original)
 
-    async def create_message(channel_id: int, content: str, **kwargs: Any) -> hikari.Message:
+    async def create_message(
+        channel_id: int, content: str, **kwargs: Sequence[hikari.api.ComponentBuilder] | bool
+    ) -> hikari.Message:
         order.append("count message")
         return await send(channel_id, content, **kwargs)
 

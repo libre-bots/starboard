@@ -249,14 +249,21 @@ class Discord:
     def sent_count_messages(self) -> list[tuple[int, CountMessage]]:
         """The channel and the layout of each count message the bot sent, in order."""
         return [
-            (int(call.args[0]), CountMessage(call.args[1], call.kwargs))
+            (
+                int(call.args[0]),
+                CountMessage(call.args[1], call.kwargs["components"], call.kwargs.get("flags", hikari.UNDEFINED)),
+            )
             for call in self.rest.create_message.await_args_list
             if len(call.args) == 2
         ]
 
     def edited_count_messages(self) -> list[tuple[int, int, CountMessage]]:
         return [
-            (int(call.args[0]), int(call.args[1]), CountMessage(call.args[2], call.kwargs))
+            (
+                int(call.args[0]),
+                int(call.args[1]),
+                CountMessage(call.args[2], call.kwargs["components"], call.kwargs.get("flags", hikari.UNDEFINED)),
+            )
             for call in self.rest.edit_message.await_args_list
         ]
 
@@ -313,11 +320,16 @@ class CountMessage:
     """What the count message of a forward shows: its line, the labels and URLs of its link buttons, and whether it
     was sent as a Components V2 message."""
 
-    def __init__(self, line: str, sent: Mapping[str, Any]) -> None:
+    def __init__(
+        self,
+        line: str,
+        rows: Sequence[hikari.api.ComponentBuilder],
+        flags: hikari.UndefinedOr[hikari.MessageFlag] = hikari.UNDEFINED,
+    ) -> None:
         self.line = line
-        self.components_v2 = "flags" in sent
+        self.components_v2 = flags is not hikari.UNDEFINED and hikari.MessageFlag.IS_COMPONENTS_V2 in flags
         self.buttons: list[tuple[str, str]] = []
-        for row in sent["components"]:
+        for row in rows:
             payload, _ = row.build()
             assert payload["type"] == hikari.ComponentType.ACTION_ROW
             self.buttons.extend((button["label"], button["url"]) for button in payload["components"])
