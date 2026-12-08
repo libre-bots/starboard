@@ -20,7 +20,7 @@ from settings_bot import (
     SettingsBot,
 )
 
-NONE_YET = "-# No tiers yet. A tier gives posts from a number of reactions their own emoji, colour or both."
+NONE_YET = "-# No tiers yet. A tier sets the emoji, colour or both of posts from a count."
 FIRE = Tier(threshold=10, emoji=Emoji(unicode="🔥"), color=0xE24B4A)
 GREEN = Tier(threshold=3, color=0x1D9E75)
 PARTYING = Tier(threshold=25, emoji=Emoji(custom_id=PARTY))
@@ -136,10 +136,7 @@ async def test_tiers_page_speaks_the_callers_language(bot: SettingsBot, hub: Fak
 async def test_tiers_without_any_speak_the_callers_language(bot: SettingsBot) -> None:
     screen = await bot.command("tiers", locale=hikari.Locale.DE)
 
-    assert screen.texts[1] == (
-        "-# Noch keine Stufen. Eine Stufe gibt Posts ab einer Zahl an Reaktionen ein eigenes Emoji, eine eigene Farbe "
-        "oder beides."
-    )
+    assert screen.texts[1] == "-# Noch keine Stufen. Eine Stufe setzt ab einer Zahl Emoji, Farbe oder beides."
 
 
 async def test_the_add_modal_asks_for_the_number_the_emoji_and_the_colour(bot: SettingsBot) -> None:
@@ -537,6 +534,56 @@ async def test_a_refusal_of_the_hub_is_explained(bot: SettingsBot, hub: FakeHub)
 
     assert refused(submitted).texts == NOT_ACCEPTED
     assert list(configs.configs[GUILD].tiers) == []
+
+
+@pytest.mark.parametrize(
+    ("reason", "texts"),
+    [
+        (
+            "REASON_INVALID_THRESHOLD",
+            [
+                f"### {ERROR_ICON} Tier already there",
+                "Another tier already starts at 5.",
+                "-# Edit that tier, or choose another number.",
+            ],
+        ),
+        (
+            "REASON_LIMIT_REACHED",
+            [
+                f"### {ERROR_ICON} Too many tiers",
+                "The board already has 10 tiers, the most it takes.",
+                "-# Remove a tier first by emptying its number.",
+            ],
+        ),
+    ],
+    ids=["threshold", "limit"],
+)
+async def test_a_tier_refusal_of_the_hub_speaks_of_tiers(
+    bot: SettingsBot, hub: FakeHub, reason: str, texts: list[str]
+) -> None:
+    configs, _, _ = hub
+    modal = await add_modal(bot)
+    configs.refusal = reason
+
+    submitted = await bot.submit(modal, "5", "🔥", "")
+
+    assert refused(submitted).texts == texts
+
+
+async def test_a_deleted_custom_emoji_stays_while_the_rest_of_its_tier_changes(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, Tier(threshold=10, emoji=Emoji(custom_id=402), color=0xE24B4A))
+    bot.rest.fetch_emoji.side_effect = hikari.NotFoundError(
+        url="", headers={}, raw_body="", message="Unknown Emoji", code=10014
+    )
+    modal = await edit_modal(bot)
+    assert modal.fields[1]["value"] == "<:e:402>"
+
+    submitted = await bot.submit(modal, "12", "<:e:402>", "#0000FF")
+
+    assert configs.tiers == [written(Tier(threshold=12, emoji=Emoji(custom_id=402), color=0x0000FF))]
+    bot.rest.fetch_emoji.assert_not_awaited()
+    assert redrawn(submitted).texts[1] == "### From 12 reactions\n`402` (deleted) · `#0000FF`"
 
 
 async def test_the_modal_says_when_the_hub_is_out_of_reach(bot: SettingsBot, hub: FakeHub) -> None:

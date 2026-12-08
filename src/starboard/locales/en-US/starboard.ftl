@@ -235,7 +235,7 @@ starboard-tiers =
     }
     .board-emoji = board emoji
     .bot-color = bot colour
-    .none = No tiers yet. A tier gives posts from a number of reactions their own emoji, colour or both.
+    .none = No tiers yet. A tier sets the emoji, colour or both of posts from a count.
 starboard-tier-not-an-emoji = I can't show { $piece } as an emoji.
     .title = Not an emoji I can show
     .hint = Use a standard emoji or one of this server's own.

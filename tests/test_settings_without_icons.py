@@ -108,7 +108,7 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Tiers",
             [
                 "# Tiers\n-# How posts change their emoji and colour as their count grows.",
-                "-# No tiers yet. A tier gives posts from a number of reactions their own emoji, colour or both.",
+                "-# No tiers yet. A tier sets the emoji, colour or both of posts from a count.",
             ],
             ["Add tier", "Back to overview"],
         ),

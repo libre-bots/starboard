@@ -88,7 +88,7 @@ starboard-cmd-post =
     .description = Zeige oder ändere, wie Posts aussehen: Kopie oder Weiterleitung, Name, Link, Vorschauen, Grenzen
 starboard-cmd-tiers =
     .name = stufen
-    .description = Zeige oder ändere die Stufen, die Posts nach ihrer Zahl eigenes Emoji und eigene Farbe geben
+    .description = Zeige oder ändere Stufen, die Posts nach ihrer Zahl ein eigenes Emoji und eine eigene Farbe geben
 starboard-cmd-reset =
     .name = zurücksetzen
     .description = Schalte das Starboard aus und lösche seine Einstellungen
@@ -235,7 +235,7 @@ starboard-tiers =
     }
     .board-emoji = Board-Emoji
     .bot-color = Bot-Farbe
-    .none = Noch keine Stufen. Eine Stufe gibt Posts ab einer Zahl an Reaktionen ein eigenes Emoji, eine eigene Farbe oder beides.
+    .none = Noch keine Stufen. Eine Stufe setzt ab einer Zahl Emoji, Farbe oder beides.
 starboard-tier-not-an-emoji = { $piece } kann ich nicht als Emoji zeigen.
     .title = Kein Emoji, das ich zeigen kann
     .hint = Nimm ein normales Emoji oder ein eigenes Emoji dieses Servers.

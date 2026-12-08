@@ -37,6 +37,10 @@ __all__ = [
 ]
 
 _LOGGER = logging.getLogger(__name__)
+_REFUSED_TIERS = {
+    "REASON_INVALID_THRESHOLD": "starboard-tier-twice",
+    "REASON_LIMIT_REACHED": "starboard-tier-limit",
+}
 
 
 async def change_counting_after_the_modal(
@@ -238,7 +242,11 @@ async def change_tier_after_the_modal(
     except HubUnavailableError:
         refused = refusal(catalog, icons, locale, "kit-error-hub", hint=None)
     except HubRequestError as exc:
-        refused = explain_refused_setting([exc], catalog, icons, locale)
+        if exc.reason in _REFUSED_TIERS:
+            key = _REFUSED_TIERS[exc.reason]
+            refused = refusal(catalog, icons, locale, key, threshold=typed.get(THRESHOLD, ""))
+        else:
+            refused = explain_refused_setting([exc], catalog, icons, locale)
         if refused is None:
             raise
         _LOGGER.info("The hub refused the tiers of guild %s: %s", guild_id, exc.reason)

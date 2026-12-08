@@ -21,6 +21,7 @@ from starboard.ext.settings.panel import HIGHEST_THRESHOLD, TIERS_LIMIT, Panel
 __all__ = ["change_tier"]
 
 _COLOR = re.compile(r"#?(?P<hex>[0-9a-fA-F]{6})")
+_CUSTOM_EMOJI = re.compile(r"<a?:\w+:(?P<custom_id>\d+)>")
 # SetTiers replaces every tier, and every interaction of a guild reaches the process of its shard.
 _GUILD_WRITES: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
@@ -81,7 +82,12 @@ async def change_tier(
                 highest=str(HIGHEST_THRESHOLD),
                 value=typed_threshold,
             )
-        emojis = await parse_emojis(typed_emoji, guild_id, bot.rest)
+        kept = _CUSTOM_EMOJI.fullmatch(typed_emoji)
+        if kept and opened.emoji.HasField("custom_id") and opened.emoji.custom_id == int(kept["custom_id"]):
+            # A custom emoji the server deleted since stays as it is while the colour or the number changes.
+            emojis: list[Emoji] | str = [opened.emoji]
+        else:
+            emojis = await parse_emojis(typed_emoji, guild_id, bot.rest)
         if isinstance(emojis, str):
             return refusal(catalog, icons, locale, "starboard-tier-not-an-emoji", piece=emojis)
         if len(emojis) > 1:
