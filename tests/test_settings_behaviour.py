@@ -35,9 +35,7 @@ from settings_bot import (
 
 DELETED_POSTS = "Choose what happens to deleted posts"
 REACTIONS = "Choose my reactions on posts"
-EDITS = (
-    "### Follow edits\n-# When someone edits a starred message, I edit its copied post to match; forwards never change."
-)
+EDITS = "### Follow edits\n-# When someone edits a starred message, I update its copied post."
 DELETIONS = "### Follow deletions\n-# When someone deletes a starred message, I delete its post too."
 ON_POST_DELETED = "### When a post is deleted\n-# What happens when someone deletes a post on the board by hand."
 REACTIONS_LINE = "### My reactions on posts\n-# Which emojis I react with on a post when I post a message."
@@ -137,8 +135,7 @@ async def test_behaviour_page_speaks_the_callers_language(bot: SettingsBot, hub:
 
     assert screen.texts == [
         f"# {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
-        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihren kopierten Post "
-        "an; Weiterleitungen ändern sich nie.",
+        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihre Kopie an.",
         "### Löschungen übernehmen\n-# Löscht jemand eine Nachricht mit Sternen, lösche ich auch ihren Post.",
         "### Wenn ein Post gelöscht wird\n-# Was geschieht, wenn jemand einen Post auf dem Board von Hand löscht.",
         "### Meine Reaktionen auf Posts\n-# Womit ich auf einen Post reagiere, wenn ich eine Nachricht poste.",
