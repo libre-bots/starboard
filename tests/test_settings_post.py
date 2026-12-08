@@ -58,7 +58,7 @@ PAGE = [POST_HEADER, *SETTINGS, *LIMITS]
 FORWARD_PAGE = [POST_HEADER, STYLE, SETTINGS[1], SETTINGS[2], SETTINGS[5]]
 STYLE_OPTIONS = [
     ("Copy", "POST_STYLE_COPY", "I build the post from the message: the author, the text, previews and images."),
-    ("Forward", "POST_STYLE_FORWARD", "A Discord forward of the message as it is now, with my count message below it."),
+    ("Forward", "POST_STYLE_FORWARD", "A Discord forward of the message as it is now, with my count message above it."),
 ]
 NAME_OPTIONS = [
     (

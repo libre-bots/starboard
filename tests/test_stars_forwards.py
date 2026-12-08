@@ -95,7 +95,7 @@ def forwarding(engine: Engine, discord: Discord) -> Discord:
     return discord
 
 
-async def test_a_forward_board_forwards_the_original_and_sends_its_count_message(
+async def test_a_forward_board_sends_the_count_message_and_forwards_the_original_below_it(
     engine: Engine, forwarding: Discord, stars_hub: StarsHub
 ) -> None:
     entries, _, _ = stars_hub
@@ -103,9 +103,6 @@ async def test_a_forward_board_forwards_the_original_and_sends_its_count_message
 
     await engine.stars.count_report_and_act(EVENT)
 
-    assert forwarded(forwarding) == [(BOARD, ORIGINAL)]
-    forward, count = sorted(forwarding.messages)[-2:]
-    assert forwarding.messages[forward]["message_snapshots"][0]["message"]["content"] == "Look at this"
     ((board, count_message),) = forwarding.sent_count_messages()
     assert board == BOARD
     assert count_message.line == f"{STAR} **3** | {FROM}: {LINK}"
@@ -113,6 +110,10 @@ async def test_a_forward_board_forwards_the_original_and_sends_its_count_message
     assert not count_message.components_v2
     sending = forwarding.rest.create_message.await_args_list[0]
     assert {name: sending.kwargs[name] for name in NO_PINGS} == NO_PINGS
+    assert forwarded(forwarding) == [(BOARD, ORIGINAL)]
+    count, forward = sorted(forwarding.messages)[-2:]
+    assert "message_snapshots" not in forwarding.messages[count]
+    assert forwarding.messages[forward]["message_snapshots"][0]["message"]["content"] == "Look at this"
     assert entries.confirmations == [
         ConfirmPostRequest(
             guild_id=GUILD,
@@ -124,7 +125,7 @@ async def test_a_forward_board_forwards_the_original_and_sends_its_count_message
     forwarding.rest.add_reaction.assert_awaited_once_with(BOARD, forward, STAR)
 
 
-async def test_a_forward_and_its_count_message_stand_together_on_the_board(
+async def test_a_count_message_and_its_forward_stand_together_on_the_board(
     engine: Engine, forwarding: Discord, stars_hub: StarsHub
 ) -> None:
     entries, _, _ = stars_hub
@@ -132,7 +133,7 @@ async def test_a_forward_and_its_count_message_stand_together_on_the_board(
     forwarding.add(message(ORIGINAL + 1))
     forwarding.react(ORIGINAL + 1, STAR, *people(3))
     entries.answers.extend(ReportStarsResponse(action=ACTION_CREATE, claim_token=token) for token in (77, 78))
-    first_counting, second_built, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+    first_forwarding, second_built, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
     forward, send = forwarding.rest.forward_message.side_effect, forwarding.rest.create_message.side_effect
     order: list[str] = []
     asked: list[str] = []
@@ -146,13 +147,13 @@ async def test_a_forward_and_its_count_message_stand_together_on_the_board(
 
     async def forward_message(channel_id: int, original: hikari.Message) -> hikari.Message:
         order.append(f"forward {original.id}")
+        if len(order) == 2:
+            first_forwarding.set()
+            await release.wait()
         return await forward(channel_id, original)
 
     async def create_message(channel_id: int, content: str, **kwargs: Any) -> hikari.Message:
         order.append("count message")
-        if order.count("count message") == 1:
-            first_counting.set()
-            await release.wait()
         return await send(channel_id, content, **kwargs)
 
     engine.texts.text.side_effect = text
@@ -160,25 +161,25 @@ async def test_a_forward_and_its_count_message_stand_together_on_the_board(
     forwarding.rest.create_message.side_effect = create_message
     async with asyncio.timeout(2):
         first_step = asyncio.create_task(engine.stars.count_report_and_act(EVENT))
-        await first_counting.wait()
+        await first_forwarding.wait()
         second_step = asyncio.create_task(engine.stars.count_report_and_act(second))
         await second_built.wait()
         release.set()
         await asyncio.gather(first_step, second_step)
 
-    assert order == [f"forward {ORIGINAL}", "count message", f"forward {ORIGINAL + 1}", "count message"]
+    assert order == ["count message", f"forward {ORIGINAL}", "count message", f"forward {ORIGINAL + 1}"]
     assert [confirmation.post for confirmation in entries.confirmations] == [
-        Post(channel_id=BOARD, message_id=9000, count_message_id=9001),
-        Post(channel_id=BOARD, message_id=9002, count_message_id=9003),
+        Post(channel_id=BOARD, message_id=9001, count_message_id=9000),
+        Post(channel_id=BOARD, message_id=9003, count_message_id=9002),
     ]
 
 
-async def test_a_forward_whose_count_message_discord_refuses_is_taken_back(
+async def test_a_count_message_whose_forward_discord_refuses_is_taken_back(
     engine: Engine, forwarding: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
 ) -> None:
     entries, _, _ = stars_hub
     entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
-    forwarding.rest.create_message.side_effect = hikari.ForbiddenError(
+    forwarding.rest.forward_message.side_effect = hikari.ForbiddenError(
         url="", headers={}, raw_body="", message="Missing Permissions", code=50013
     )
 
@@ -187,6 +188,7 @@ async def test_a_forward_whose_count_message_discord_refuses_is_taken_back(
 
     forwarding.rest.delete_message.assert_awaited_once_with(BOARD, 9000)
     assert sorted(forwarding.messages) == [ORIGINAL]
+    assert forwarding.sent_posts() == []
     assert entries.confirmations == []
     assert f"Stopped counting message {ORIGINAL} of guild {GUILD}" in caplog.text
 
@@ -200,8 +202,9 @@ async def test_a_forward_the_hub_does_not_keep_is_deleted_with_its_count_message
 
     await engine.stars.count_report_and_act(EVENT)
 
-    assert [(int(call.args[1])) for call in forwarding.rest.delete_message.await_args_list] == [9000, 9001]
-    assert entries.deleted == [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=sent) for sent in (9000, 9001)]
+    assert [int(call.args[1]) for call in forwarding.rest.delete_message.await_args_list] == [9001, 9000]
+    assert entries.deleted == [ConfirmPostDeletedRequest(guild_id=GUILD, message_id=sent) for sent in (9001, 9000)]
+    assert sorted(forwarding.messages) == [ORIGINAL]
     forwarding.rest.add_reaction.assert_not_awaited()
 
 
@@ -226,7 +229,7 @@ async def test_a_message_discord_does_not_forward_goes_out_as_a_copy_on_a_forwar
     assert [confirmation.post for confirmation in entries.confirmations] == [Post(channel_id=BOARD, message_id=9000)]
 
 
-async def test_a_message_discord_refuses_to_forward_goes_out_as_a_copy(
+async def test_a_message_discord_refuses_to_forward_goes_out_as_a_copy_without_its_count_message(
     engine: Engine, forwarding: Discord, stars_hub: StarsHub, caplog: pytest.LogCaptureFixture
 ) -> None:
     entries, _, _ = stars_hub
@@ -237,10 +240,12 @@ async def test_a_message_discord_refuses_to_forward_goes_out_as_a_copy(
         await engine.stars.count_report_and_act(EVENT)
 
     assert forwarded(forwarding) == [(BOARD, ORIGINAL)]
+    forwarding.rest.delete_message.assert_awaited_once_with(BOARD, 9000)
     ((_, post),) = forwarding.sent_posts()
     assert post.texts[0] == "**Alice**\nLook at this"
-    assert [confirmation.post for confirmation in entries.confirmations] == [Post(channel_id=BOARD, message_id=9000)]
-    forwarding.rest.add_reaction.assert_awaited_once_with(BOARD, 9000, STAR)
+    assert sorted(forwarding.messages) == [ORIGINAL, 9001]
+    assert [confirmation.post for confirmation in entries.confirmations] == [Post(channel_id=BOARD, message_id=9001)]
+    forwarding.rest.add_reaction.assert_awaited_once_with(BOARD, 9001, STAR)
     assert (
         f"Could not forward message {ORIGINAL} of guild {GUILD}, so it goes out as a copy: BadRequestError"
         in caplog.text
@@ -342,7 +347,7 @@ async def test_a_deleted_forward_is_forwarded_again_on_a_repost(
     forwarding.rest.delete_message.assert_awaited_once_with(BOARD, COUNT)
     assert forwarded(forwarding) == [(BOARD, ORIGINAL)]
     assert [confirmation.post for confirmation in entries.confirmations] == [
-        Post(channel_id=BOARD, message_id=9000, count_message_id=9001)
+        Post(channel_id=BOARD, message_id=9001, count_message_id=9000)
     ]
 
 
@@ -416,7 +421,7 @@ async def test_a_moved_copy_goes_out_in_the_current_style(
     forwarding.rest.delete_message.assert_awaited_once_with(OLD_BOARD, COPY)
     assert forwarded(forwarding) == [(BOARD, ORIGINAL)]
     assert [confirmation.post for confirmation in entries.confirmations] == [
-        Post(channel_id=BOARD, message_id=9000, count_message_id=9001)
+        Post(channel_id=BOARD, message_id=9001, count_message_id=9000)
     ]
 
 
@@ -445,8 +450,9 @@ async def test_a_moved_forward_whose_original_is_gone_goes_out_as_a_copy_without
 
     await engine.stars.count_report_and_act(EVENT)
 
-    assert [int(call.args[1]) for call in forwarding.rest.delete_message.await_args_list] == [FORWARD, COUNT]
+    deleted = [(int(call.args[0]), int(call.args[1])) for call in forwarding.rest.delete_message.await_args_list]
+    assert deleted == [(OLD_BOARD, FORWARD), (OLD_BOARD, COUNT), (BOARD, 9000)]
     ((board, post),) = forwarding.sent_posts()
     assert board == BOARD
     assert post.texts[0] == "**Alice**\nLook at this"
-    assert [confirmation.post for confirmation in entries.confirmations] == [Post(channel_id=BOARD, message_id=9000)]
+    assert [confirmation.post for confirmation in entries.confirmations] == [Post(channel_id=BOARD, message_id=9001)]

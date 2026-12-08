@@ -183,7 +183,7 @@ async def test_a_forward_and_its_count_message_are_confirmed_and_found_by_either
     assert entry.state == ENTRY_STATE_POSTED
     assert (entry.post.channel_id, entry.post.message_id) == (BOARD, forward)
     count_message = entry.post.count_message_id
-    assert count_message == forward + 1
+    assert count_message == forward - 1
     assert await starboard.entry(forward) == entry
     assert await starboard.entry(count_message) == entry
 
@@ -193,7 +193,7 @@ async def test_deleting_the_count_message_of_a_forward_deletes_the_forward(starb
     starboard.engine.configs[GUILD].settings.on_post_deleted = ON_POST_DELETED_FREEZE
     original = await starboard.star()
     (forward,) = sent(starboard)
-    count_message = forward + 1
+    count_message = forward - 1
     del starboard.discord.messages[count_message]
 
     await starboard.engine.stars.run_step(

@@ -275,9 +275,10 @@ class StarsToPosts:
     ) -> bool:
         """Send the post, confirm it with `ConfirmPost` and react on it; true when the hub's counts differ from it.
 
-        On a forward board a message Discord forwards goes out as a forward and its count message, both sent while
-        the board channel is held; any other message, and one Discord refuses to forward or no longer finds, as a
-        copy. A post the hub does not keep is deleted again. One the hub could not be asked about stays.
+        On a forward board a message Discord forwards goes out as a count message and the forward below it, both sent
+        while the board channel is held; any other message, and one Discord refuses to forward or no longer finds, as
+        a copy, and the count message is deleted again. A post the hub does not keep is deleted again. One the hub
+        could not be asked about stays.
         """
         board, rest = config.settings.channel_id, self._bot.rest
         plus = first_emoji(config, EMOJI_KIND_UP, original)
@@ -293,6 +294,14 @@ class StarsToPosts:
                 return False
             sent: Post | None = None
             if forwarding:
+                count_message = await rest.create_message(
+                    board,
+                    count_line,
+                    components=count_rows,
+                    user_mentions=False,
+                    role_mentions=False,
+                    mentions_everyone=False,
+                )
                 # Discord refuses some messages that pass its type check, and finds none that is gone by now.
                 try:
                     forward = await rest.forward_message(board, original)
@@ -303,21 +312,13 @@ class StarsToPosts:
                         guild_id,
                         type(exc).__name__,
                     )
+                    await rest.delete_message(board, count_message.id)
                     layout = await self.build_post(guild_id, config, original, counts, plus)
+                except hikari.HTTPError:
+                    # Without its forward the count message would stand on the board without an entry.
+                    await rest.delete_message(board, count_message.id)
+                    raise
                 else:
-                    try:
-                        count_message = await rest.create_message(
-                            board,
-                            count_line,
-                            components=count_rows,
-                            user_mentions=False,
-                            role_mentions=False,
-                            mentions_everyone=False,
-                        )
-                    except hikari.HTTPError:
-                        # Without its count message the forward would stand on the board without an entry.
-                        await rest.delete_message(board, forward.id)
-                        raise
                     sent = Post(channel_id=board, message_id=forward.id, count_message_id=count_message.id)
             if sent is None:
                 # A post shows the original's mentions without pinging anyone again.

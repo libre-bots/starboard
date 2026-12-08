@@ -232,9 +232,12 @@ class Discord:
             raise hikari.NotFoundError(url="", headers={}, raw_body="", message="Unknown Message", code=10008)
 
     def sent_posts(self) -> list[tuple[int, Post]]:
-        """The channel and the layout of each post the bot sent, in order."""
+        """The channel and the layout of each copied post the bot sent, in order; count messages, which carry their
+        line as content, are left out."""
         return [
-            (int(call.args[0]), Post(call.kwargs["components"])) for call in self.rest.create_message.await_args_list
+            (int(call.args[0]), Post(call.kwargs["components"]))
+            for call in self.rest.create_message.await_args_list
+            if len(call.args) == 1
         ]
 
     def edited_posts(self) -> list[tuple[int, int, Post]]:
@@ -248,6 +251,7 @@ class Discord:
         return [
             (int(call.args[0]), CountMessage(call.args[1], call.kwargs))
             for call in self.rest.create_message.await_args_list
+            if len(call.args) == 2
         ]
 
     def edited_count_messages(self) -> list[tuple[int, int, CountMessage]]:
