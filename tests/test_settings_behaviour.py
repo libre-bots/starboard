@@ -3,11 +3,13 @@ from __future__ import annotations
 import hikari
 import pytest
 from google.protobuf.field_mask_pb2 import FieldMask
+from hub_fakes import default_config
 from librebots.starboard.v1.starboard_pb2 import (
     ON_POST_DELETED_FREEZE,
     ON_POST_DELETED_NOTHING,
     ON_POST_DELETED_REPOST,
     ON_POST_DELETED_TRASH,
+    POST_STYLE_FORWARD,
     REACT_ON_POST_NONE,
     REACT_ON_POST_UPVOTE,
     REACT_ON_POST_UPVOTE_DOWNVOTE,
@@ -33,7 +35,7 @@ from settings_bot import (
 
 DELETED_POSTS = "Choose what happens to deleted posts"
 REACTIONS = "Choose my reactions on posts"
-EDITS = "### Follow edits\n-# When someone edits a starred message, I edit its post to match."
+EDITS = "### Follow edits\n-# When someone edits a starred message, I update its copied post."
 DELETIONS = "### Follow deletions\n-# When someone deletes a starred message, I delete its post too."
 ON_POST_DELETED = "### When a post is deleted\n-# What happens when someone deletes a post on the board by hand."
 REACTIONS_LINE = "### My reactions on posts\n-# Which emojis I react with on a post when I post a message."
@@ -98,6 +100,24 @@ async def test_behaviour_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
     assert configs.updates == []
 
 
+async def test_follow_edits_stays_a_switch_on_a_forward_board(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = default_config(GUILD)
+    configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+    behaviour = await bot.command("behaviour")
+
+    assert behaviour.texts == PAGE
+    assert not behaviour.sections["Follow edits"].get("disabled")
+    await bot.click(behaviour, "Follow edits")
+
+    assert configs.updates == [
+        UpdateSettingsRequest(
+            settings=Settings(guild_id=GUILD, sync_edits=False), update_mask=FieldMask(paths=["sync_edits"])
+        )
+    ]
+    assert bot.updated_screen().switch("Follow edits") == OFF_SWITCH
+
+
 async def test_behaviour_page_speaks_the_callers_language(bot: SettingsBot, hub: FakeHub) -> None:
     configs, _, _ = hub
     configs.configs[GUILD] = Config(
@@ -115,7 +135,7 @@ async def test_behaviour_page_speaks_the_callers_language(bot: SettingsBot, hub:
 
     assert screen.texts == [
         f"# {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
-        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihren Post an.",
+        "### Bearbeitungen übernehmen\n-# Bearbeitet jemand eine Nachricht mit Sternen, passe ich ihre Kopie an.",
         "### Löschungen übernehmen\n-# Löscht jemand eine Nachricht mit Sternen, lösche ich auch ihren Post.",
         "### Wenn ein Post gelöscht wird\n-# Was geschieht, wenn jemand einen Post auf dem Board von Hand löscht.",
         "### Meine Reaktionen auf Posts\n-# Womit ich auf einen Post reagiere, wenn ich eine Nachricht poste.",

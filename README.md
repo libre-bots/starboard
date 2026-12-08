@@ -10,6 +10,9 @@ never ping anyone. Reactions on the post count as well, each person once per emo
 only when own reactions count. The post follows the count, and leaves the board when the count falls to the number set
 for that. Each message's reactions are read about a second after the first new one, so a burst of reactions costs one
 count; the bot then reports the counts to the hub, which decides whether to post, update, move or delete the post.
+A board can post Discord forwards instead of copies: the forward shows the message as it was when posted and never
+changes, and a one-line count message above it shows the count, the author and the link and follows the count; messages
+Discord does not forward, such as polls, still go out as copies, and posts keep their style when the setting changes.
 
 Posts keep up with their originals: an edit rebuilds the post while the server syncs edits, deleting the original
 deletes its post while it syncs deletions, and a post deleted by hand is left off the board, posted again or frozen,
@@ -27,7 +30,7 @@ Members who may manage a server change the starboard with `/settings`:
 - `/settings behaviour`: whether posts follow edits and deletions of their messages, what happens when someone
   deletes a post by hand (nothing, post it again, freeze the message or mark it as removed by a moderator), and
   whether the bot reacts on its new posts with the first plus emoji, the first plus and minus emojis, or not at all
-- `/settings post`: how posts look: whether they name the author by nickname, display name or username or mention
+- `/settings post`: how posts look: whether they are copies or Discord forwards, whether they name the author by nickname, display name or username or mention
   them without a ping, whether they show the avatar and the replied-to message, whether they link to the message with
   a button, a link beside the count or the message link itself, whether link previews are left out and links stay as
   text, and how much text, how many images and how many embeds a post shows

@@ -79,7 +79,7 @@ COUNTING_HEADER = (
 )
 EMOJIS_HEADER = f"# {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message."
 BEHAVIOUR_HEADER = f"# {BEHAVIOUR_ICON} Behaviour\n-# How posts follow their messages, and how I react to them."
-POST_HEADER = f"# {POST_ICON} Post\n-# How a post looks: the author's name, the link, previews and limits."
+POST_HEADER = f"# {POST_ICON} Post\n-# How posts look: copy or forward, name, link and limits."
 LANGUAGE_HEADER = f"# {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see."
 BOARD_PERMISSIONS = (
     hikari.Permissions.VIEW_CHANNEL

@@ -31,6 +31,7 @@ from stars_bot import (
     LINK,
     ORIGINAL,
     WHEN,
+    CountMessage,
     Discord,
     Engine,
     Post,
@@ -41,13 +42,27 @@ from stars_bot import (
 )
 
 from starboard.ext.stars.counting import Counts
-from starboard.ext.stars.posts import TEXT_LIMIT, first_emoji, post_layout, settings_not_built_yet
+from starboard.ext.stars.posts import (
+    TEXT_LIMIT,
+    can_be_forwarded,
+    count_message_content,
+    first_emoji,
+    post_layout,
+    settings_not_built_yet,
+)
 
 STAR = "⭐"
 THREE = Counts(upvotes=3, downvotes=0)
 COUNT_LINE = f"{STAR} **3** | {LINK}"
 TIME = f"-# <t:{int(datetime.fromisoformat(WHEN).timestamp())}:f>"
 KLIPY = "https://klipy.com/gifs/dancing-star"
+POLL = {
+    "question": {"text": "Pizza or pasta?"},
+    "answers": [{"answer_id": 1, "poll_media": {"text": "Pizza"}}, {"answer_id": 2, "poll_media": {"text": "Pasta"}}],
+    "expiry": "2026-12-03T12:00:00+00:00",
+    "allow_multiselect": False,
+    "layout_type": 1,
+}
 
 
 def attachment(number: int, filename: str, content_type: str | None, **fields: Any) -> dict[str, Any]:
@@ -86,6 +101,22 @@ def shown(
     plus = first_emoji(config, EMOJI_KIND_UP, original)
     layout = post_layout(original, member, GUILD, counts, config, plus, engine.catalog, locale, ACCENT)
     return Post(ui.render(layout).components)
+
+
+def counted(
+    engine: Engine,
+    discord: Discord,
+    payload: dict[str, Any],
+    config: Config | None = None,
+    locale: str = "en-US",
+    member: hikari.Member | None = None,
+) -> CountMessage:
+    discord.add(payload)
+    original = discord.entities.deserialize_message({**payload, "reactions": []})
+    config = config or board_config()
+    plus = first_emoji(config, EMOJI_KIND_UP, original)
+    line, rows = count_message_content(original, member, GUILD, THREE, config, plus, engine.catalog, locale)
+    return CountMessage(line, rows)
 
 
 async def test_shows_the_count_above_and_the_message_with_its_time_below(engine: Engine, discord: Discord) -> None:
@@ -440,7 +471,7 @@ def test_names_the_settings_posts_cannot_follow_yet() -> None:
 
     assert settings_not_built_yet(board_config()) == []
     assert settings_not_built_yet(look) == []
-    assert settings_not_built_yet(config) == ["post_style", "reupload_attachments", "tiers"]
+    assert settings_not_built_yet(config) == ["reupload_attachments", "tiers"]
 
 
 async def test_keeps_a_link_whose_media_finds_no_room_in_the_gallery(engine: Engine, discord: Discord) -> None:
@@ -613,3 +644,92 @@ def test_shows_no_images_and_no_embeds_when_the_board_takes_none(engine: Engine,
 
     assert post.media == []
     assert post.texts == ["**Alice**\nLook at this", TIME]
+
+
+@pytest.mark.parametrize(
+    ("jump_link", "line", "buttons"),
+    [
+        (JUMP_LINK_MENTION, f"{STAR} **3** | From **Alice**: {LINK}", []),
+        (JUMP_LINK_UNSPECIFIED, f"{STAR} **3** | From **Alice**: {LINK}", []),
+        (JUMP_LINK_LINK, f"{STAR} **3** | From **Alice**: [Jump to message]({LINK})", []),
+        (JUMP_LINK_BUTTON, f"{STAR} **3** | From **Alice**", [("Jump to message", LINK)]),
+    ],
+    ids=["mention", "unset", "link", "button"],
+)
+async def test_a_count_message_links_to_the_original_as_the_board_says(
+    engine: Engine, discord: Discord, jump_link: int, line: str, buttons: list[tuple[str, str]]
+) -> None:
+    shown_count = counted(engine, discord, message(), board_config(jump_link=jump_link))
+
+    assert shown_count.line == line
+    assert shown_count.buttons == buttons
+
+
+@pytest.mark.parametrize(
+    ("settings", "author"),
+    [
+        ({}, "**Alice**"),
+        ({"mention_author": True}, f"<@{AUTHOR}>"),
+        ({"name_style": NAME_STYLE_USERNAME}, "**alice**"),
+        ({"name_style": NAME_STYLE_NICKNAME}, "**Ally\\_\\***"),
+        ({"name_style": NAME_STYLE_NICKNAME, "mention_author": True}, f"<@{AUTHOR}>"),
+    ],
+    ids=["display-name", "mention", "username", "nickname", "nickname-mention"],
+)
+async def test_a_count_message_names_the_author_as_the_board_says(
+    engine: Engine, discord: Discord, settings: dict[str, bool | NameStyle.ValueType], author: str
+) -> None:
+    nickname = discord.entities.deserialize_member(member(AUTHOR, "alice", "Ally_*"), guild_id=hikari.Snowflake(GUILD))
+
+    shown_count = counted(engine, discord, message(), board_config(**settings), member=nickname)
+
+    assert shown_count.line == f"{STAR} **3** | From {author}: {LINK}"
+
+
+async def test_a_count_message_names_a_webhook_it_cannot_mention(engine: Engine, discord: Discord) -> None:
+    hook = message(author=user(700, "news"), webhook_id="700")
+
+    shown_count = counted(engine, discord, hook, board_config(mention_author=True))
+
+    assert shown_count.line == f"{STAR} **3** | From **News**: {LINK}"
+
+
+async def test_a_count_message_cuts_a_long_name(engine: Engine, discord: Discord) -> None:
+    shown_count = counted(engine, discord, message(author=user(AUTHOR, "a" * 60)))
+
+    assert shown_count.line == f"{STAR} **3** | From **{'A' + 'a' * 38}…**: {LINK}"
+
+
+async def test_a_count_message_speaks_the_guilds_language(engine: Engine, discord: Discord) -> None:
+    shown_count = counted(engine, discord, message(), board_config(jump_link=JUMP_LINK_BUTTON), locale="de")
+
+    assert shown_count.line == f"{STAR} **3** | Von **Alice**"
+    assert shown_count.buttons == [("Zur Nachricht springen", LINK)]
+
+
+@pytest.mark.parametrize(
+    ("fields", "forwardable"),
+    [
+        ({}, True),
+        ({"type": hikari.MessageType.REPLY}, True),
+        ({"type": hikari.MessageType.CHAT_INPUT}, True),
+        ({"type": hikari.MessageType.CONTEXT_MENU_COMMAND}, True),
+        ({"type": hikari.MessageType.CHANNEL_PINNED_MESSAGE}, False),
+        ({"type": hikari.MessageType.GUILD_MEMBER_JOIN}, False),
+        ({"type": hikari.MessageType.POLL_RESULT}, False),
+        ({"activity": {"type": 1, "party_id": "spotify:1"}}, False),
+    ],
+    ids=["default", "reply", "command", "context-menu", "pin", "join", "poll-result", "activity"],
+)
+async def test_only_plain_messages_can_be_forwarded(
+    discord: Discord, fields: dict[str, Any], forwardable: bool
+) -> None:
+    original = discord.entities.deserialize_message({**message(**fields), "reactions": []})
+
+    assert can_be_forwarded(original) is forwardable
+
+
+async def test_a_poll_cannot_be_forwarded(discord: Discord) -> None:
+    original = discord.entities.deserialize_message({**message(poll=POLL), "reactions": []})
+
+    assert not can_be_forwarded(original)

@@ -11,6 +11,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     EMOJI_KIND_UP,
     NAME_STYLE_NICKNAME,
     ON_POST_DELETED_NOTHING,
+    POST_STYLE_FORWARD,
     Action,
     Config,
     ConfirmPostRequest,
@@ -28,7 +29,14 @@ from risa import ui
 from starboard.config_cache import ConfigCache
 from starboard.ext.stars.counting import Counts, could_reach_required, count_stars, stars_can_count
 from starboard.ext.stars.deleting import delete_post_message
-from starboard.ext.stars.posts import first_emoji, post_layout, post_reactions, settings_not_built_yet
+from starboard.ext.stars.posts import (
+    can_be_forwarded,
+    count_message_content,
+    first_emoji,
+    post_layout,
+    post_reactions,
+    settings_not_built_yet,
+)
 from starboard.ext.stars.tasks import Edited, MessageEvent, PostDeleted, StarsChanged
 
 __all__ = ["CONFIRM_PAUSE", "CONFIRM_TRIES", "StarsToPosts"]
@@ -102,9 +110,10 @@ class StarsToPosts:
 
         Runs again when `ConfirmPost` returns other counts than the new post shows. Stops without a report when the
         guild has no enabled board, when a message without an entry cannot reach the required count, and for an edit
-        when the guild does not sync edits or the message is not an original with a post. An original that cannot be
-        read is handled as deleted. Logs what Discord or the hub refused and stops. Returns the event of the original
-        when the message turns out to be a post in a former board channel, whose stars count for its original.
+        when the guild does not sync edits or the message is not an original with a copied post. An original that
+        cannot be read is handled as deleted. Logs what Discord or the hub refused and stops. Returns the event of the
+        original when the message turns out to be a post in a former board channel, whose stars count for its
+        original.
         """
         guild_id, rest = event.guild_id, self._bot.rest
         try:
@@ -121,8 +130,12 @@ class StarsToPosts:
                     ),
                 )
                 entry = found.entry if found.HasField("entry") else None
+                # A forward never changes, and its count message shows nothing an edit changes.
                 if isinstance(event, Edited) and (
-                    entry is None or entry.message_id != event.message_id or not entry.HasField("post")
+                    entry is None
+                    or entry.message_id != event.message_id
+                    or not entry.HasField("post")
+                    or entry.post.count_message_id
                 ):
                     return None
                 if entry is not None and entry.message_id != event.message_id:
@@ -139,10 +152,14 @@ class StarsToPosts:
                 elif entry is None and not could_reach_required(config, original):
                     return None
                 else:
-                    post = None
+                    posts: list[hikari.Message] = []
                     if entry is not None and entry.HasField("post"):
-                        post = await self._fetch_message_or_none(entry.post.channel_id, entry.post.message_id)
-                    counts = await count_stars(rest, config, original, post)
+                        for message_id in (entry.post.message_id, entry.post.count_message_id):
+                            if message_id and (
+                                post_message := await self._fetch_message_or_none(entry.post.channel_id, message_id)
+                            ):
+                                posts.append(post_message)
+                    counts = await count_stars(rest, config, original, posts)
 
                 settings = config.settings
                 request = ReportStarsRequest(
@@ -215,7 +232,7 @@ class StarsToPosts:
                 "Left message %s of guild %s off the board, because its stars cannot count", original.id, guild_id
             )
             return None
-        counts = await count_stars(self._bot.rest, config, original, None)
+        counts = await count_stars(self._bot.rest, config, original, [])
         if await self.send_and_confirm_post(guild_id, answer.claim_token, config, original, counts):
             return StarsChanged(guild_id=guild_id, channel_id=original.channel_id, message_id=original.id)
         return None
@@ -258,24 +275,67 @@ class StarsToPosts:
     ) -> bool:
         """Send the post, confirm it with `ConfirmPost` and react on it; true when the hub's counts differ from it.
 
-        A post the hub does not keep is deleted again. One the hub could not be asked about stays.
+        On a forward board a message Discord forwards goes out as a count message and the forward below it, both sent
+        while the board channel is held; any other message, and one Discord refuses to forward or no longer finds, as
+        a copy, and the count message is deleted again. A post the hub does not keep is deleted again. One the hub
+        could not be asked about stays.
         """
         board, rest = config.settings.channel_id, self._bot.rest
-        layout = await self.build_post(guild_id, config, original, counts, first_emoji(config, EMOJI_KIND_UP, original))
+        plus = first_emoji(config, EMOJI_KIND_UP, original)
+        forwarding = config.settings.post_style == POST_STYLE_FORWARD and can_be_forwarded(original)
+        count_line, count_rows = "", list[hikari.api.MessageActionRowBuilder]()
+        layout: list[ui.TopLevelComponent] = []
+        if forwarding:
+            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts, plus)
+        else:
+            layout = await self.build_post(guild_id, config, original, counts, plus)
         async with self._board_locks[board]:
             if not self._board_is_unchanged(guild_id, board):
                 return False
-            # A post shows the original's mentions without pinging anyone again.
-            post = await rest.create_message(
-                board, **ui.render(layout), user_mentions=False, role_mentions=False, mentions_everyone=False
-            )
+            sent: Post | None = None
+            if forwarding:
+                count_message = await rest.create_message(
+                    board,
+                    count_line,
+                    components=count_rows,
+                    user_mentions=False,
+                    role_mentions=False,
+                    mentions_everyone=False,
+                )
+                # Discord refuses some messages that pass its type check, and finds none that is gone by now.
+                try:
+                    forward = await rest.forward_message(board, original)
+                except (hikari.BadRequestError, hikari.NotFoundError) as exc:
+                    _LOGGER.info(
+                        "Could not forward message %s of guild %s, so it goes out as a copy: %s",
+                        original.id,
+                        guild_id,
+                        type(exc).__name__,
+                    )
+                    try:
+                        await rest.delete_message(board, count_message.id)
+                    except hikari.HTTPError as cleanup:
+                        _LOGGER.warning(
+                            "Could not take back count message %s in channel %s: %s",
+                            count_message.id,
+                            board,
+                            type(cleanup).__name__,
+                        )
+                    layout = await self.build_post(guild_id, config, original, counts, plus)
+                except hikari.HTTPError:
+                    # Without its forward the count message would stand on the board without an entry.
+                    await rest.delete_message(board, count_message.id)
+                    raise
+                else:
+                    sent = Post(channel_id=board, message_id=forward.id, count_message_id=count_message.id)
+            if sent is None:
+                # A post shows the original's mentions without pinging anyone again.
+                copy = await rest.create_message(
+                    board, **ui.render(layout), user_mentions=False, role_mentions=False, mentions_everyone=False
+                )
+                sent = Post(channel_id=board, message_id=copy.id)
 
-        request = ConfirmPostRequest(
-            guild_id=guild_id,
-            message_id=original.id,
-            claim_token=claim_token,
-            post=Post(channel_id=board, message_id=post.id),
-        )
+        request = ConfirmPostRequest(guild_id=guild_id, message_id=original.id, claim_token=claim_token, post=sent)
         confirmed: ConfirmPostResponse | None = None
         for attempt in range(CONFIRM_TRIES):
             if attempt:
@@ -284,57 +344,80 @@ class StarsToPosts:
                 confirmed = await call_hub("ConfirmPost", self._entries.ConfirmPost(request, timeout=_HUB_TIMEOUT))
                 break
             except HubUnavailableError as exc:
-                _LOGGER.info("ConfirmPost for post %s of guild %s failed, trying again: %s", post.id, guild_id, exc)
+                _LOGGER.info(
+                    "ConfirmPost for post %s of guild %s failed, trying again: %s", sent.message_id, guild_id, exc
+                )
         if confirmed is None:
             _LOGGER.warning(
-                "Post %s of guild %s stays unconfirmed, because the hub stayed unavailable", post.id, guild_id
+                "Post %s of guild %s stays unconfirmed, because the hub stayed unavailable", sent.message_id, guild_id
             )
             return False
         if not confirmed.kept:
-            _LOGGER.info("The hub did not keep post %s of message %s in guild %s", post.id, original.id, guild_id)
-            await delete_post_message(self._bot, self._entries, guild_id, board, post.id)
+            _LOGGER.info(
+                "The hub did not keep post %s of message %s in guild %s", sent.message_id, original.id, guild_id
+            )
+            await self.delete_post(guild_id, sent)
             return False
-        _LOGGER.info("Posted message %s of guild %s as %s", original.id, guild_id, post.id)
+        _LOGGER.info("Posted message %s of guild %s as %s", original.id, guild_id, sent.message_id)
         for emoji in post_reactions(config, original):
             try:
-                await rest.add_reaction(board, post.id, emoji)
+                await rest.add_reaction(board, sent.message_id, emoji)
             except hikari.HTTPError as exc:
                 # The error text holds the request URL, which names a custom emoji.
-                _LOGGER.warning("Could not react on post %s in channel %s: %s", post.id, board, type(exc).__name__)
+                _LOGGER.warning(
+                    "Could not react on post %s in channel %s: %s", sent.message_id, board, type(exc).__name__
+                )
         return Counts(upvotes=confirmed.upvotes, downvotes=confirmed.downvotes) != counts
 
     async def update_post(
         self, guild_id: int, post: Post, config: Config, original: hikari.Message, counts: Counts
     ) -> bool:
-        """Edit the post to show the message and its counts as they are now.
+        """Edit the post to show the message and its counts as they are now; of a forward only its count message.
 
         A post that is gone counts as deleted, as `mark_post_removed` handles it; true when that posted again with
         other counts than the hub confirmed.
         """
-        layout = await self.build_post(guild_id, config, original, counts, first_emoji(config, EMOJI_KIND_UP, original))
+        plus = first_emoji(config, EMOJI_KIND_UP, original)
+        count_line, count_rows = "", list[hikari.api.MessageActionRowBuilder]()
+        layout: list[ui.TopLevelComponent] = []
+        if post.count_message_id:
+            edited = post.count_message_id
+            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts, plus)
+        else:
+            edited = post.message_id
+            layout = await self.build_post(guild_id, config, original, counts, plus)
         if not self._board_is_unchanged(guild_id, config.settings.channel_id):
             return False
+        rest = self._bot.rest
         try:
-            await self._bot.rest.edit_message(
-                post.channel_id,
-                post.message_id,
-                **ui.render(layout),
-                user_mentions=False,
-                role_mentions=False,
-                mentions_everyone=False,
-            )
+            if post.count_message_id:
+                await rest.edit_message(
+                    post.channel_id,
+                    edited,
+                    count_line,
+                    components=count_rows,
+                    user_mentions=False,
+                    role_mentions=False,
+                    mentions_everyone=False,
+                )
+            else:
+                await rest.edit_message(
+                    post.channel_id,
+                    edited,
+                    **ui.render(layout),
+                    user_mentions=False,
+                    role_mentions=False,
+                    mentions_everyone=False,
+                )
         except hikari.NotFoundError as exc:
             _LOGGER.info(
-                "Post %s in channel %s of guild %s is gone, so it counts as deleted",
-                post.message_id,
-                post.channel_id,
-                guild_id,
+                "Post %s in channel %s of guild %s is gone, so it counts as deleted", edited, post.channel_id, guild_id
             )
             deleted = PostDeleted(
                 guild_id=guild_id,
                 channel_id=original.channel_id,
                 message_id=original.id,
-                post_id=post.message_id,
+                post_id=edited,
                 with_channel=exc.code == _UNKNOWN_CHANNEL,
             )
             return await self.mark_post_removed(deleted) is not None
@@ -354,10 +437,31 @@ class StarsToPosts:
         counts: Counts,
         plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
     ) -> list[ui.TopLevelComponent]:
-        """The post's layout in the guild's language; logs once per guild each setting the post cannot follow yet.
+        """The copy's layout in the guild's language, as `read_author_and_language` prepares it."""
+        member, locale = await self.read_author_and_language(guild_id, config, original)
+        return post_layout(original, member, guild_id, counts, config, plus, self._catalog, locale, self._accent)
 
-        For the nickname it fetches the author as a member of the server; without one, such as for an author who left
-        or a failed request, the post names the author as without the setting.
+    async def build_count_message(
+        self,
+        guild_id: int,
+        config: Config,
+        original: hikari.Message,
+        counts: Counts,
+        plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
+    ) -> tuple[str, list[hikari.api.MessageActionRowBuilder]]:
+        """The line and the rows of a forward's count message in the guild's language, as `read_author_and_language`
+        prepares them."""
+        member, locale = await self.read_author_and_language(guild_id, config, original)
+        return count_message_content(original, member, guild_id, counts, config, plus, self._catalog, locale)
+
+    async def read_author_and_language(
+        self, guild_id: int, config: Config, original: hikari.Message
+    ) -> tuple[hikari.Member | None, str]:
+        """The author as a member of the server, which the nickname needs, and the guild's language.
+
+        Logs once per guild each setting posts cannot follow yet. Without the nickname setting, and without a member,
+        such as for an author who left or a failed request, the member is `None` and posts name the author as without
+        the setting.
         """
         for name in settings_not_built_yet(config):
             if (guild_id, name) not in self._logged_settings:
@@ -376,8 +480,7 @@ class StarsToPosts:
                     guild_id,
                     type(exc).__name__,
                 )
-        locale = await self._languages.locale(guild_id)
-        return post_layout(original, member, guild_id, counts, config, plus, self._catalog, locale, self._accent)
+        return member, await self._languages.locale(guild_id)
 
     def _board_is_unchanged(self, guild_id: int, board: int) -> bool:
         config = self._configs.get(guild_id)

@@ -33,7 +33,7 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
         "### Counting\n-# How many reactions bring a message to the board, and which ones count.",
         "### Emojis\n-# The reactions that count for or against a message.",
         "### Behaviour\n-# How posts follow their messages, and how I react to them.",
-        "### Post\n-# How a post looks: the author's name, the link, previews and limits.",
+        "### Post\n-# How posts look: copy or forward, name, link and limits.",
         "### Language\n-# The language I use for messages everyone on the server can see.",
     ]
     assert [(button["label"], "emoji" in button) for button in buttons(screen)] == [("Open", False)] * 6
@@ -77,7 +77,7 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
             "Behaviour",
             [
                 "# Behaviour\n-# How posts follow their messages, and how I react to them.",
-                "### Follow edits\n-# When someone edits a starred message, I edit its post to match.",
+                "### Follow edits\n-# When someone edits a starred message, I update its copied post.",
                 "### Follow deletions\n-# When someone deletes a starred message, I delete its post too.",
                 "### When a post is deleted\n-# What happens when someone deletes a post on the board by hand.",
                 "### My reactions on posts\n-# Which emojis I react with on a post when I post a message.",
@@ -87,7 +87,8 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
         (
             "Post",
             [
-                "# Post\n-# How a post looks: the author's name, the link, previews and limits.",
+                "# Post\n-# How posts look: copy or forward, name, link and limits.",
+                "### Post style\n-# How I post a message on the board: as a copy I build, or as a Discord forward.",
                 "### Author's name\n-# Which of the author's names the post shows.",
                 "### Mention the author\n-# The post mentions the author without a ping instead of naming them.",
                 "### Avatar\n-# The post shows the author's avatar beside their name.",

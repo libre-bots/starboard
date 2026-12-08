@@ -18,6 +18,8 @@ from librebots.starboard.v1.starboard_pb2 import (
     ON_POST_DELETED_NOTHING,
     ON_POST_DELETED_REPOST,
     ON_POST_DELETED_TRASH,
+    POST_STYLE_COPY,
+    POST_STYLE_FORWARD,
     REACT_ON_POST_NONE,
     REACT_ON_POST_UPVOTE,
     REACT_ON_POST_UPVOTE_DOWNVOTE,
@@ -27,6 +29,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     JumpLink,
     NameStyle,
     OnPostDeleted,
+    PostStyle,
     ReactOnPost,
     Settings,
 )
@@ -39,6 +42,7 @@ __all__ = [
     "NAME_STYLES",
     "ON_POST_DELETED",
     "POST_LIMITS",
+    "POST_STYLES",
     "REACT_ON_POST",
     "RED",
     "Page",
@@ -78,6 +82,10 @@ REACT_ON_POST = {
     REACT_ON_POST_NONE: "starboard-react-on-post.none",
     REACT_ON_POST_UPVOTE: "starboard-react-on-post.upvote",
     REACT_ON_POST_UPVOTE_DOWNVOTE: "starboard-react-on-post.upvote-downvote",
+}
+POST_STYLES = {
+    POST_STYLE_COPY: "starboard-post-style.copy",
+    POST_STYLE_FORWARD: "starboard-post-style.forward",
 }
 NAME_STYLES = {
     NAME_STYLE_NICKNAME: "starboard-name-style.nickname",
@@ -338,6 +346,7 @@ def post_page(
     icons: ApplicationEmojis,
     locale: hikari.Locale | str,
     accent: int,
+    post_styles: ui.TextSelect,
     name_styles: ui.TextSelect,
     mention: ui.Button,
     avatar: ui.Button,
@@ -356,20 +365,32 @@ def post_page(
         )
         for name, (_, _, key) in POST_LIMITS.items()
     ]
+    copy_only: tuple[ui.ContainerChild, ...] = ()
+    copy_look: tuple[ui.ContainerChild, ...] = ()
+    if settings.post_style != POST_STYLE_FORWARD:
+        copy_only = (
+            ui.Section(_explained_setting("starboard-show-avatar", catalog, locale), accessory=avatar),
+            ui.Section(_explained_setting("starboard-show-reply", catalog, locale), accessory=reply),
+        )
+        copy_look = (
+            ui.Section(_explained_setting("starboard-links-as-text", catalog, locale), accessory=links_as_text),
+            ui.Separator(divider=False),
+            ui.Section(*numbers, accessory=limits),
+        )
     return ui.Container(
         _area_header(Page.POST, catalog, icons, locale),
         ui.Separator(),
+        _explained_setting("starboard-post-style", catalog, locale),
+        ui.Row(post_styles),
+        ui.Separator(divider=False),
         _explained_setting("starboard-name-style", catalog, locale),
         ui.Row(name_styles),
         ui.Section(_explained_setting("starboard-mention-author", catalog, locale), accessory=mention),
-        ui.Section(_explained_setting("starboard-show-avatar", catalog, locale), accessory=avatar),
-        ui.Section(_explained_setting("starboard-show-reply", catalog, locale), accessory=reply),
+        *copy_only,
         ui.Separator(divider=False),
         _explained_setting("starboard-jump-link", catalog, locale),
         ui.Row(jump_links),
-        ui.Section(_explained_setting("starboard-links-as-text", catalog, locale), accessory=links_as_text),
-        ui.Separator(divider=False),
-        ui.Section(*numbers, accessory=limits),
+        *copy_look,
         ui.Separator(),
         ui.Row(back),
         accent_color=accent,
@@ -402,10 +423,14 @@ def followed_behaviour(settings: Settings) -> tuple[OnPostDeleted.ValueType, Rea
     return settings.on_post_deleted or ON_POST_DELETED_NOTHING, settings.react_on_post or REACT_ON_POST_UPVOTE
 
 
-def followed_look(settings: Settings) -> tuple[NameStyle.ValueType, JumpLink.ValueType]:
-    """The name and the link to the original as the posts follow them: an unset value as the display name and the
-    message link."""
-    return settings.name_style or NAME_STYLE_DISPLAY_NAME, settings.jump_link or JUMP_LINK_MENTION
+def followed_look(settings: Settings) -> tuple[PostStyle.ValueType, NameStyle.ValueType, JumpLink.ValueType]:
+    """The style, the name and the link to the original as the posts follow them: an unset value as the copy, the
+    display name and the message link."""
+    return (
+        settings.post_style or POST_STYLE_COPY,
+        settings.name_style or NAME_STYLE_DISPLAY_NAME,
+        settings.jump_link or JUMP_LINK_MENTION,
+    )
 
 
 def typed_emojis(config: Config, kind: EmojiKind.ValueType, known: Mapping[int, hikari.CustomEmoji]) -> str:

@@ -11,6 +11,7 @@ from stars_bot import AUTHOR, BOARD, CHANNEL, ME, ORIGINAL, Discord, board_confi
 from starboard.ext.stars.counting import Counts, could_reach_required, count_stars, is_board_emoji, stars_can_count
 
 POST = 600
+COUNT_MESSAGE = 601
 STAR = "⭐"
 BOB, CAROL, DAVE = user(1, "bob"), user(2, "carol"), user(3, "dave")
 ALICE = user(AUTHOR, "alice")
@@ -30,8 +31,8 @@ def board_emoji(emoji: str | int, kind: EmojiKind.ValueType) -> BoardEmoji:
 async def counted(discord: Discord, with_post: bool = False, **settings: Any) -> Counts:
     config = board_config(**settings)
     original = await discord.rest.fetch_message(CHANNEL, ORIGINAL)
-    post = await discord.rest.fetch_message(BOARD, POST) if with_post else None
-    return await count_stars(discord.rest, config, original, post)
+    posts = [await discord.rest.fetch_message(BOARD, POST)] if with_post else []
+    return await count_stars(discord.rest, config, original, posts)
 
 
 @pytest.fixture
@@ -68,6 +69,19 @@ async def test_counts_the_people_on_the_original_and_its_post_once(original: Dis
     assert await counted(original, with_post=True) == Counts(upvotes=3, downvotes=0)
 
 
+async def test_counts_the_people_on_a_forward_and_its_count_message_once(original: Discord) -> None:
+    original.add(message(COUNT_MESSAGE, BOARD, ME_USER, ""))
+    original.react(ORIGINAL, STAR, BOB)
+    original.react(POST, STAR, BOB, CAROL, ME_USER)
+    original.react(COUNT_MESSAGE, STAR, CAROL, DAVE)
+    config = board_config()
+    posts = [await original.rest.fetch_message(BOARD, message_id) for message_id in (POST, COUNT_MESSAGE)]
+
+    found = await count_stars(original.rest, config, await original.rest.fetch_message(CHANNEL, ORIGINAL), posts)
+
+    assert found == Counts(upvotes=3, downvotes=0)
+
+
 async def test_super_reactions_count_like_normal_ones(original: Discord) -> None:
     original.react(ORIGINAL, STAR, BOB)
     original.react(ORIGINAL, STAR, BOB, CAROL, kind=hikari.ReactionType.BURST)
@@ -92,7 +106,7 @@ async def test_unicode_emojis_match_with_and_without_fe0f(original: Discord, sto
     config.ClearField("emojis")
     config.emojis.extend(plus(stored))
 
-    found = await count_stars(original.rest, config, await original.rest.fetch_message(CHANNEL, ORIGINAL), None)
+    found = await count_stars(original.rest, config, await original.rest.fetch_message(CHANNEL, ORIGINAL), [])
 
     assert found == Counts(upvotes=1, downvotes=0)
 
@@ -106,7 +120,7 @@ async def test_counts_per_emoji_and_minus_emojis_against(original: Discord) -> N
     config.ClearField("emojis")
     config.emojis.extend([*plus(STAR, 900), board_emoji("👎", EMOJI_KIND_DOWN)])
 
-    found = await count_stars(original.rest, config, await original.rest.fetch_message(CHANNEL, ORIGINAL), None)
+    found = await count_stars(original.rest, config, await original.rest.fetch_message(CHANNEL, ORIGINAL), [])
 
     assert found == Counts(upvotes=3, downvotes=2)
     assert found.count == 1
@@ -122,7 +136,7 @@ async def test_a_regional_letter_counts_as_a_board_emoji(original: Discord) -> N
 
     assert is_board_emoji(Emoji(unicode="🇦"), "🇦")
     assert not is_board_emoji(Emoji(unicode="🇦"), "🇧")
-    assert await count_stars(original.rest, config, message_read, None) == Counts(upvotes=2, downvotes=0)
+    assert await count_stars(original.rest, config, message_read, []) == Counts(upvotes=2, downvotes=0)
 
 
 def test_a_custom_emoji_matches_only_by_its_id() -> None:
@@ -173,7 +187,7 @@ async def test_the_shortcut_skips_only_messages_that_cannot_reach_required(
         config = board_config(required=required, self_stars=self_stars)
         config.emojis.append(board_emoji("👎", EMOJI_KIND_DOWN))
 
-        exact = await count_stars(original.rest, config, fetched, None)
+        exact = await count_stars(original.rest, config, fetched, [])
 
         assert could_reach_required(config, fetched) or exact.count < required
 

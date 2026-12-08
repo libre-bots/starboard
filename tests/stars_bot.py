@@ -84,9 +84,10 @@ def channel(channel_id: int, *, nsfw: bool = False) -> hikari.GuildTextChannel:
 class Discord:
     """Discord as the engine sees it: messages with the people who reacted on them, channels, and the bot's posts.
 
-    `react` adds reactors, from which a fetched message gets its reaction totals. Messages the bot creates are kept
-    and can be fetched and deleted. `members` holds the server's members by id, which the cache does not know.
-    `refusing` makes reading and deleting fail with Forbidden.
+    `react` adds reactors, from which a fetched message gets its reaction totals. Messages the bot creates or
+    forwards are kept and can be fetched and deleted; a forward of a message in `unforwardable` fails with Bad Request.
+    `members` holds the server's members by id, which the cache does not know. `refusing` makes reading and deleting
+    fail with Forbidden.
     """
 
     def __init__(self) -> None:
@@ -105,6 +106,7 @@ class Discord:
         self.animated: set[int] = set()
         self.channels = {CHANNEL: channel(CHANNEL), BOARD: channel(BOARD)}
         self.refusing = False
+        self.unforwardable: set[int] = set()
         self.ids = count(9000)
         self.cache.get_guild_channel.side_effect = self.channels.get
         self.cache.get_thread.return_value = None
@@ -115,6 +117,7 @@ class Discord:
         self.rest.fetch_message.side_effect = self.fetch_message
         self.rest.fetch_reactions_for_emoji.side_effect = self.fetch_reactors
         self.rest.create_message.side_effect = self.create_message
+        self.rest.forward_message.side_effect = self.forward_message
         self.rest.delete_message.side_effect = self.delete_message
 
     def add(self, payload: dict[str, Any]) -> None:
@@ -195,6 +198,29 @@ class Discord:
         self.add(payload)
         return self.entities.deserialize_message({**payload, "reactions": []})
 
+    async def forward_message(
+        self,
+        channel_to: hikari.SnowflakeishOr[hikari.TextableChannel],
+        original: hikari.SnowflakeishOr[hikari.PartialMessage],
+        channel_from: hikari.UndefinedOr[hikari.SnowflakeishOr[hikari.TextableChannel]] = hikari.UNDEFINED,
+    ) -> hikari.Message:
+        if int(original) in self.unforwardable:
+            raise hikari.BadRequestError(url="", headers={}, raw_body="", message="Cannot forward", code=50035)
+        forwarded = self.messages.get(int(original))
+        if forwarded is None:
+            raise hikari.NotFoundError(url="", headers={}, raw_body="", message="Unknown Message", code=10008)
+        snapshot = {key: forwarded[key] for key in ("type", "content", "timestamp", "attachments", "embeds")}
+        payload = message(
+            next(self.ids),
+            int(channel_to),
+            user(ME, "librestarboard", bot=True),
+            "",
+            message_reference={"type": 1, "message_id": forwarded["id"], "channel_id": forwarded["channel_id"]},
+            message_snapshots=[{"message": snapshot}],
+        )
+        self.add(payload)
+        return self.entities.deserialize_message({**payload, "reactions": []})
+
     async def delete_message(
         self,
         channel: hikari.SnowflakeishOr[hikari.TextableChannel],
@@ -206,14 +232,38 @@ class Discord:
             raise hikari.NotFoundError(url="", headers={}, raw_body="", message="Unknown Message", code=10008)
 
     def sent_posts(self) -> list[tuple[int, Post]]:
-        """The channel and the layout of each post the bot sent, in order."""
+        """The channel and the layout of each copied post the bot sent, in order; count messages, which carry their
+        line as content, are left out."""
         return [
-            (int(call.args[0]), Post(call.kwargs["components"])) for call in self.rest.create_message.await_args_list
+            (int(call.args[0]), Post(call.kwargs["components"]))
+            for call in self.rest.create_message.await_args_list
+            if len(call.args) == 1
         ]
 
     def edited_posts(self) -> list[tuple[int, int, Post]]:
         return [
             (int(call.args[0]), int(call.args[1]), Post(call.kwargs["components"]))
+            for call in self.rest.edit_message.await_args_list
+        ]
+
+    def sent_count_messages(self) -> list[tuple[int, CountMessage]]:
+        """The channel and the layout of each count message the bot sent, in order."""
+        return [
+            (
+                int(call.args[0]),
+                CountMessage(call.args[1], call.kwargs["components"], call.kwargs.get("flags", hikari.UNDEFINED)),
+            )
+            for call in self.rest.create_message.await_args_list
+            if len(call.args) == 2
+        ]
+
+    def edited_count_messages(self) -> list[tuple[int, int, CountMessage]]:
+        return [
+            (
+                int(call.args[0]),
+                int(call.args[1]),
+                CountMessage(call.args[2], call.kwargs["components"], call.kwargs.get("flags", hikari.UNDEFINED)),
+            )
             for call in self.rest.edit_message.await_args_list
         ]
 
@@ -264,6 +314,25 @@ class Post:
             return 1 + sum(counted(child) for child in nested)
 
         return 1 + counted(self.payload)
+
+
+class CountMessage:
+    """What the count message of a forward shows: its line, the labels and URLs of its link buttons, and whether it
+    was sent as a Components V2 message."""
+
+    def __init__(
+        self,
+        line: str,
+        rows: Sequence[hikari.api.ComponentBuilder],
+        flags: hikari.UndefinedOr[hikari.MessageFlag] = hikari.UNDEFINED,
+    ) -> None:
+        self.line = line
+        self.components_v2 = flags is not hikari.UNDEFINED and hikari.MessageFlag.IS_COMPONENTS_V2 in flags
+        self.buttons: list[tuple[str, str]] = []
+        for row in rows:
+            payload, _ = row.build()
+            assert payload["type"] == hikari.ComponentType.ACTION_ROW
+            self.buttons.extend((button["label"], button["url"]) for button in payload["components"])
 
 
 class Clock:

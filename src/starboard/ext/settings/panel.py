@@ -14,6 +14,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     JumpLink,
     NameStyle,
     OnPostDeleted,
+    PostStyle,
     ReactOnPost,
     Settings,
 )
@@ -27,6 +28,7 @@ from starboard.ext.settings.pages import (
     NAME_STYLES,
     ON_POST_DELETED,
     POST_LIMITS,
+    POST_STYLES,
     REACT_ON_POST,
     Page,
     behaviour_page,
@@ -210,7 +212,20 @@ class Panel(risa.View):
                 )
                 return behaviour_page(catalog, icons, locale, accent, edits, deletions, deleted_post, reactions, back)
             case Page.POST:
-                name_style, jump_link = followed_look(settings)
+                post_style, name_style, jump_link = followed_look(settings)
+                post_styles = ui.TextSelect(
+                    self.choose_post_style,
+                    *(
+                        ui.SelectOption(
+                            catalog.text(locale, key),
+                            PostStyle.Name(value),
+                            description=catalog.text(locale, f"{key}-hint"),
+                            default=value == post_style,
+                        )
+                        for value, key in POST_STYLES.items()
+                    ),
+                    placeholder=catalog.text(locale, "starboard-panel.post-style"),
+                )
                 name_styles = ui.TextSelect(
                     self.choose_name_style,
                     *(
@@ -252,6 +267,7 @@ class Panel(risa.View):
                     icons,
                     locale,
                     accent,
+                    post_styles,
                     name_styles,
                     mention,
                     avatar,
@@ -462,6 +478,18 @@ class Panel(risa.View):
     ) -> None:
         changed = Settings(guild_id=self.guild_id, react_on_post=ReactOnPost.Value(ctx.values[0]))
         self.config = await update_settings(configs, reporter, bot, changed, ["react_on_post"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def choose_post_style(
+        self,
+        ctx: risa.ComponentContext,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, post_style=PostStyle.Value(ctx.values[0]))
+        self.config = await update_settings(configs, reporter, bot, changed, ["post_style"])
         await ctx.rerender()
 
     @risa.handler
