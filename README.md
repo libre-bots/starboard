@@ -33,7 +33,8 @@ Members who may manage a server change the starboard with `/settings`:
 - `/settings post`: how posts look: whether they are copies or Discord forwards, whether they name the author by nickname, display name or username or mention
   them without a ping, whether they show the avatar and the replied-to message, whether they link to the message with
   a button, a link beside the count or the message link itself, whether link previews are left out and links stay as
-  text, and how much text, how many images and how many embeds a post shows
+  text, whether a copy uploads the message's attachments again so they outlast it, and how much text, how many images
+  and how many embeds a post shows
 - `/settings language`: the language the bot writes in on the server, also in its posts
 - `/settings reset`: switches the starboard off and deletes its settings
 

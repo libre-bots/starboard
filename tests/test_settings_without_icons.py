@@ -95,11 +95,13 @@ async def test_the_overview_reads_well_without_icons(bot_without_icons: Settings
                 "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers.",
                 "### Link to the message\n-# How the post links to the message it copies.",
                 "### Links as text\n-# The post leaves out link previews and keeps the links in its text.",
+                "### Upload attachments again\n"
+                "-# The post carries its own copies of the files, which outlast the message.",
                 "### Text length\n```py\n1000\n```\n-# Longer text is cut at this many characters.",
                 "### Images\n```py\n4\n```\n-# A post shows at most this many images, videos and stickers.",
                 "### Embeds\n```py\n4\n```\n-# A post shows at most this many link previews and embeds.",
             ],
-            ["Off", "On", "On", "Off", "Change limits", "Back to overview"],
+            ["Off", "On", "On", "Off", "Off", "Change limits", "Back to overview"],
         ),
         (
             "Language",

@@ -222,6 +222,7 @@ async def test_overview_leaves_room_for_two_more_areas(bot: SettingsBot, hub: Fa
                 "Avatar": "On",
                 "Replied-to message": "On",
                 "Links as text": "Off",
+                "Upload attachments again": "Off",
                 "Text length": "Change limits",
             },
             [

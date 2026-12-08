@@ -256,6 +256,9 @@ class Panel(risa.View):
                 avatar = _switch_button(self.show_the_avatar, settings.show_avatar, catalog, icons, locale)
                 reply = _switch_button(self.show_the_reply, settings.show_reply, catalog, icons, locale)
                 links_as_text = _switch_button(self.keep_links_as_text, settings.links_as_text, catalog, icons, locale)
+                reupload = _switch_button(
+                    self.upload_attachments_again, settings.reupload_attachments, catalog, icons, locale
+                )
                 limits = ui.Button(
                     self.open_limits_modal,
                     label=catalog.text(locale, "starboard-panel.limits"),
@@ -274,6 +277,7 @@ class Panel(risa.View):
                     reply,
                     jump_links,
                     links_as_text,
+                    reupload,
                     limits,
                     back,
                 )
@@ -566,6 +570,19 @@ class Panel(risa.View):
     ) -> None:
         changed = Settings(guild_id=self.guild_id, links_as_text=kept)
         self.config = await update_settings(configs, reporter, bot, changed, ["links_as_text"])
+        await ctx.rerender()
+
+    @risa.handler
+    async def upload_attachments_again(
+        self,
+        ctx: risa.ComponentContext,
+        uploaded: bool,
+        bot: hikari.GatewayBot = risa.INJECTED,
+        configs: ConfigServiceStub = risa.INJECTED,
+        reporter: GuildReporter = risa.INJECTED,
+    ) -> None:
+        changed = Settings(guild_id=self.guild_id, reupload_attachments=uploaded)
+        self.config = await update_settings(configs, reporter, bot, changed, ["reupload_attachments"])
         await ctx.rerender()
 
     @risa.handler(defer=risa.AutoDefer.OFF)

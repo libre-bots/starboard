@@ -48,6 +48,7 @@ SETTINGS = [
     "### Replied-to message\n-# The post of a reply shows a snippet of the message it answers.",
     "### Link to the message\n-# How the post links to the message it copies.",
     "### Links as text\n-# The post leaves out link previews and keeps the links in its text.",
+    "### Upload attachments again\n-# The post carries its own copies of the files, which outlast the message.",
 ]
 LIMITS = [
     "### Text length\n```py\n1000\n```\n-# Longer text is cut at this many characters.",
@@ -127,6 +128,7 @@ async def test_post_shows_its_page(bot: SettingsBot, hub: FakeHub) -> None:
     assert screen.switch("Avatar") == ON_SWITCH
     assert screen.switch("Replied-to message") == ON_SWITCH
     assert screen.switch("Links as text") == OFF_SWITCH
+    assert screen.switch("Upload attachments again") == OFF_SWITCH
     assert screen.switch("Text length") == ("Change limits", BUTTON_ICONS["edit"])
     assert options(screen, STYLES) == STYLE_OPTIONS
     assert options(screen, NAMES) == NAME_OPTIONS
@@ -151,6 +153,7 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
             mention_author=True,
             jump_link=JUMP_LINK_BUTTON,
             links_as_text=True,
+            reupload_attachments=True,
             max_content=200,
             max_images=1,
             max_embeds=0,
@@ -169,6 +172,7 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
         "### Beantwortete Nachricht\n-# Der Post einer Antwort zeigt einen Ausschnitt der beantworteten Nachricht.",
         "### Link zur Nachricht\n-# Wie der Post auf die Nachricht verlinkt, die er zeigt.",
         "### Links als Text\n-# Der Post lässt Linkvorschauen weg und behält die Links in seinem Text.",
+        "### Anhänge neu hochladen\n-# Der Post trägt eigene Kopien der Dateien, die die Nachricht überdauern.",
         "### Textlänge\n```py\n200\n```\n-# Längerer Text wird nach so vielen Zeichen gekürzt.",
         "### Bilder\n```py\n1\n```\n-# Ein Post zeigt höchstens so viele Bilder, Videos und Sticker.",
         "### Embeds\n```py\n0\n```\n-# Ein Post zeigt höchstens so viele Linkvorschauen und Embeds.",
@@ -177,6 +181,7 @@ async def test_post_page_speaks_the_callers_language(bot: SettingsBot, hub: Fake
     assert screen.switch("Avatar") == ("Aus", BUTTON_ICONS["toggle_off"])
     assert screen.switch("Beantwortete Nachricht") == ("Aus", BUTTON_ICONS["toggle_off"])
     assert screen.switch("Links als Text") == ("An", BUTTON_ICONS["toggle_on"])
+    assert screen.switch("Anhänge neu hochladen") == ("An", BUTTON_ICONS["toggle_on"])
     assert screen.switch("Textlänge") == ("Grenzen ändern", BUTTON_ICONS["edit"])
     assert [label for label, _, _ in options(screen, "Namen für Posts wählen")] == [
         "Spitzname",
@@ -210,7 +215,7 @@ async def test_unset_choices_show_what_posts_follow(bot: SettingsBot, hub: FakeH
 
     screen = await bot.command("post")
 
-    assert screen.texts[:8] == [POST_HEADER, *SETTINGS]
+    assert screen.texts[:9] == [POST_HEADER, *SETTINGS]
     assert picked(screen, STYLES) == ["Copy"]
     assert picked(screen, NAMES) == ["Display name"]
     assert picked(screen, JUMP_LINKS) == ["Message link"]
@@ -223,6 +228,11 @@ async def test_unset_choices_show_what_posts_follow(bot: SettingsBot, hub: FakeH
         ("Avatar", Settings(guild_id=GUILD, show_avatar=False), "show_avatar"),
         ("Replied-to message", Settings(guild_id=GUILD, show_reply=False), "show_reply"),
         ("Links as text", Settings(guild_id=GUILD, links_as_text=True), "links_as_text"),
+        (
+            "Upload attachments again",
+            Settings(guild_id=GUILD, reupload_attachments=True),
+            "reupload_attachments",
+        ),
     ],
 )
 async def test_post_switches_write_only_their_field(
@@ -313,6 +323,18 @@ async def test_forward_page_speaks_the_callers_language(bot: SettingsBot, hub: F
         "### Link zur Nachricht",
     ]
     assert picked(screen, "Art der Posts wählen") == ["Weiterleitung"]
+
+
+async def test_a_forward_board_hides_the_upload_switch_it_does_not_follow(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    configs.configs[GUILD] = default_config(GUILD)
+    configs.configs[GUILD].settings.post_style = POST_STYLE_FORWARD
+    configs.configs[GUILD].settings.reupload_attachments = True
+
+    screen = await bot.command("post")
+
+    assert screen.texts == FORWARD_PAGE
+    assert "Upload attachments again" not in screen.sections
 
 
 async def test_style_select_writes_the_copy_back(bot: SettingsBot, hub: FakeHub) -> None:
@@ -420,7 +442,7 @@ async def test_limits_modal_writes_only_the_changed_limits(
     assert configs.updates == [written]
     screen = redrawn(submitted)
     assert screen.texts[0] == POST_HEADER
-    assert [text.split("\n")[2] for text in screen.texts[8:]] == [value.strip() for value in typed]
+    assert [text.split("\n")[2] for text in screen.texts[9:]] == [value.strip() for value in typed]
 
 
 async def test_limits_modal_without_changes_writes_nothing(bot: SettingsBot, hub: FakeHub) -> None:
@@ -430,7 +452,7 @@ async def test_limits_modal_without_changes_writes_nothing(bot: SettingsBot, hub
     submitted = await bot.submit(modal, "1000", "4", "04")
 
     assert configs.updates == []
-    assert redrawn(submitted).texts[8:] == LIMITS
+    assert redrawn(submitted).texts[9:] == LIMITS
 
 
 @pytest.mark.parametrize(
@@ -549,7 +571,7 @@ async def test_limits_modal_keeps_a_limit_someone_changed_since_it_opened(bot: S
 
     assert configs.updates == [limits(max_content=500)]
     assert configs.configs[GUILD].settings.max_images == 2
-    assert [text.split("\n")[2] for text in redrawn(submitted).texts[8:]] == ["500", "2", "4"]
+    assert [text.split("\n")[2] for text in redrawn(submitted).texts[9:]] == ["500", "2", "4"]
 
 
 async def test_limits_modal_writes_what_was_typed_over_a_limit_changed_since_it_opened(
