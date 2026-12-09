@@ -23,12 +23,14 @@ from librebots.starboard.v1.starboard_pb2 import (
     ConfirmPostDeletedRequest,
     ConfirmPostRequest,
     ConfirmPostResponse,
+    Emoji,
     Entry,
     MarkPostRemovedRequest,
     MarkPostRemovedResponse,
     OnPostDeleted,
     Post,
     ReportStarsResponse,
+    Tier,
 )
 from stars_bot import (
     AUTHOR,
@@ -274,6 +276,27 @@ async def test_an_update_of_a_forward_edits_only_its_count_message(
     assert {name: edit.kwargs[name] for name in NO_PINGS} == NO_PINGS
     forwarding.rest.forward_message.assert_not_awaited()
     forwarding.rest.create_message.assert_not_awaited()
+
+
+async def test_a_count_message_shows_the_emoji_of_its_tier_and_the_bot_reacts_with_the_plus_emoji(
+    engine: Engine, forwarding: Discord, stars_hub: StarsHub
+) -> None:
+    entries, _, _ = stars_hub
+    engine.configs[GUILD].tiers.extend(
+        [Tier(threshold=3, emoji=Emoji(unicode="🔥"), color=0xE24B4A), Tier(threshold=4, emoji=Emoji(unicode="💥"))]
+    )
+    entries.answers.append(ReportStarsResponse(action=ACTION_CREATE, claim_token=77))
+    entries.answers.append(ReportStarsResponse(action=ACTION_UPDATE, entry=entry_with(FORWARD_POST)))
+
+    await engine.stars.count_report_and_act(EVENT)
+    forwarding.react(ORIGINAL, STAR, user(4, "person4"))
+    await engine.stars.count_report_and_act(EVENT)
+
+    ((_, sent),) = forwarding.sent_count_messages()
+    ((_, _, edited),) = forwarding.edited_count_messages()
+    assert sent.line == f"🔥 **3** | {FROM}: {LINK}"
+    assert edited.line == f"💥 **4** | {FROM}: {LINK}"
+    forwarding.rest.add_reaction.assert_awaited_once_with(BOARD, max(forwarding.messages), STAR)
 
 
 async def test_a_count_message_that_is_gone_when_updated_counts_as_deleting_the_post(

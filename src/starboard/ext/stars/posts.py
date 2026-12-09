@@ -13,6 +13,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     REACT_ON_POST_UPVOTE,
     REACT_ON_POST_UPVOTE_DOWNVOTE,
     Config,
+    Emoji,
     EmojiKind,
     JumpLink,
     NameStyle,
@@ -28,8 +29,8 @@ __all__ = [
     "count_message_content",
     "first_emoji",
     "post_layout",
+    "post_look",
     "post_reactions",
-    "settings_not_built_yet",
     "shown_attachments",
 ]
 
@@ -73,7 +74,7 @@ def post_layout(
     guild_id: int,
     counts: Counts,
     config: Config,
-    plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
+    emoji: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
     catalog: Catalog,
     locale: str,
     accent: int,
@@ -82,7 +83,7 @@ def post_layout(
 ) -> list[ui.TopLevelComponent]:
     """The post of `original` on the board, with its texts in the guild's language `locale`.
 
-    A line with `plus`, the count and the link to the original, then a container with the author's name and
+    A line with `emoji`, the count and the link to the original, then a container in `accent` with the author's name and
     avatar, the replied-to message as a snippet, the text up to `max_content` characters, link previews in short, one
     gallery with up to `max_images` images and the pictures of up to `max_embeds` embeds, the time and, if the board
     wants one, a button to the original. The board's settings choose the name, the link and which parts show;
@@ -98,10 +99,10 @@ def post_layout(
     snapshot: MessageSnapshot | None = original.message_snapshots[0] if original.message_snapshots else None
     shown: hikari.Message | MessageSnapshot = snapshot or original
 
-    emoji = "" if plus is None else f"{plus.mention} "
+    shown_emoji = "" if emoji is None else f"{emoji.mention} "
     link, jump = original.make_link(guild_id), catalog.text(locale, "starboard-post.jump")
     linked = _jump_link_text(link, settings, jump)
-    count_line = f"{emoji}**{counts.count}** | {linked}" if linked else f"{emoji}**{counts.count}**"
+    count_line = f"{shown_emoji}**{counts.count}** | {linked}" if linked else f"{shown_emoji}**{counts.count}**"
     jump_button = ui.LinkButton(link, label=jump) if settings.jump_link == JumpLink.JUMP_LINK_BUTTON else None
     replied = original.referenced_message
     if settings.show_reply and original.type == hikari.MessageType.REPLY and replied is not None:
@@ -200,23 +201,49 @@ def count_message_content(
     guild_id: int,
     counts: Counts,
     config: Config,
-    plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
+    emoji: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
     catalog: Catalog,
     locale: str,
 ) -> tuple[str, list[hikari.api.MessageActionRowBuilder]]:
     """The line of the count message under the forward of `original`, in the guild's language `locale`, and its rows.
 
-    `plus`, the count, the author and the link to the original, or a row with a button to it if the board wants one.
+    `emoji`, the count, the author and the link to the original, or a row with a button to it if the board wants one.
     The name and the link follow the board's settings as in `post_layout`.
     """
     settings = config.settings
     _, heading = _author_name_and_heading(original, member, settings)
-    emoji = "" if plus is None else f"{plus.mention} "
+    shown_emoji = "" if emoji is None else f"{emoji.mention} "
     link, jump = original.make_link(guild_id), catalog.text(locale, "starboard-post.jump")
-    line = f"{emoji}**{counts.count}** | {catalog.text(locale, 'starboard-post.from', author=heading)}"
+    line = f"{shown_emoji}**{counts.count}** | {catalog.text(locale, 'starboard-post.from', author=heading)}"
     if linked := _jump_link_text(link, settings, jump):
         return f"{line}: {linked}", []
     return line, [hikari.impl.MessageActionRowBuilder().add_link_button(link, label=jump)]
+
+
+def post_look(
+    config: Config, counts: Counts, original: hikari.Message, accent: int, cache: hikari.api.Cache
+) -> tuple[hikari.UnicodeEmoji | hikari.CustomEmoji | None, int]:
+    """The emoji and the accent colour the post of `original` shows with `counts`.
+
+    Each comes from the highest of the board's tiers at or below the count that sets it; without one, the emoji is the
+    board's first plus emoji and the colour `accent`. `cache` names a custom emoji of a tier and says whether it moves.
+    """
+    emoji: Emoji | None = None
+    color: int | None = None
+    for tier in sorted(config.tiers, key=lambda tier: tier.threshold, reverse=True):
+        if tier.threshold > counts.count:
+            continue
+        if emoji is None and tier.HasField("emoji"):
+            emoji = tier.emoji
+        if color is None and tier.HasField("color"):
+            color = tier.color
+    shown_color = accent if color is None else color
+    if emoji is None:
+        return first_emoji(config, EMOJI_KIND_UP, original), shown_color
+    if not emoji.HasField("custom_id"):
+        return hikari.UnicodeEmoji(emoji.unicode), shown_color
+    known = cache.get_emoji(emoji.custom_id)
+    return known or hikari.CustomEmoji(id=hikari.Snowflake(emoji.custom_id), name="e", is_animated=False), shown_color
 
 
 def can_be_forwarded(original: hikari.Message) -> bool:
@@ -267,14 +294,6 @@ def shown_attachments(
         or attachment.filename.lower().endswith(_MEDIA_SUFFIXES)
     ]
     return media[:max_images], [attachment for attachment in shown.attachments if attachment not in media]
-
-
-def settings_not_built_yet(config: Config) -> list[str]:
-    """The settings whose value the post cannot follow yet, so that it uses the default instead."""
-    differing = {
-        "tiers": bool(config.tiers),
-    }
-    return [name for name, differs in differing.items() if differs]
 
 
 def _author_name_and_heading(

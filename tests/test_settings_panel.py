@@ -38,6 +38,8 @@ from settings_bot import (
     POST_HEADER,
     POST_ICON,
     STARBOARD,
+    TIERS_HEADER,
+    TIERS_ICON,
     WARNING_ICON,
     FakeHub,
     Modal,
@@ -53,6 +55,7 @@ AREAS = [
     f"{EMOJIS_ICON} Emojis",
     f"{BEHAVIOUR_ICON} Behaviour",
     f"{POST_ICON} Post",
+    f"{TIERS_ICON} Tiers",
     f"{LANGUAGE_ICON} Language",
 ]
 OVERVIEW = [
@@ -62,6 +65,7 @@ OVERVIEW = [
     f"### {EMOJIS_ICON} Emojis\n-# The reactions that count for or against a message.",
     f"### {BEHAVIOUR_ICON} Behaviour\n-# How posts follow their messages, and how I react to them.",
     f"### {POST_ICON} Post\n-# How posts look: copy or forward, name, link and limits.",
+    f"### {TIERS_ICON} Tiers\n-# How posts change their emoji and colour as their count grows.",
     f"### {LANGUAGE_ICON} Language\n-# The language I use for messages everyone on the server can see.",
 ]
 REMOVE_AT_DEFAULT = "-# One below the reactions needed, as long as you set nothing else."
@@ -124,7 +128,7 @@ async def test_overview_shows_every_area(bot: SettingsBot, hub: FakeHub) -> None
     assert [
         (screen.sections[area]["label"], screen.sections[area]["style"], screen.sections[area]["emoji"])
         for area in AREAS
-    ] == [("Open", hikari.ButtonStyle.SECONDARY, BUTTON_ICONS["open"])] * 6
+    ] == [("Open", hikari.ButtonStyle.SECONDARY, BUTTON_ICONS["open"])] * 7
     assert screen.kinds[:2] == [hikari.ComponentType.SECTION, hikari.ComponentType.SEPARATOR]
     assert screen.rows == []
     assert len(configs.reads) == 1
@@ -232,6 +236,7 @@ async def test_overview_leaves_room_for_two_more_areas(bot: SettingsBot, hub: Fa
                 ["Back to overview"],
             ],
         ),
+        (f"{TIERS_ICON} Tiers", TIERS_HEADER, {}, [["Add tier"], ["Back to overview"]]),
         (f"{LANGUAGE_ICON} Language", LANGUAGE_HEADER, {}, [["Choose a language"], ["Back to overview"]]),
     ],
 )
@@ -790,6 +795,7 @@ async def test_panel_speaks_german(bot: SettingsBot, hub: FakeHub) -> None:
         f"### {EMOJIS_ICON} Emojis\n-# Die Reaktionen, die für oder gegen eine Nachricht zählen.",
         f"### {BEHAVIOUR_ICON} Verhalten\n-# Wie Posts ihren Nachrichten folgen und wie ich auf sie reagiere.",
         f"### {POST_ICON} Post\n-# Wie Posts aussehen: Kopie oder Weiterleitung, Name, Link, Grenzen.",
+        f"### {TIERS_ICON} Stufen\n-# Wie Posts mit wachsender Zahl ihr Emoji und ihre Farbe wechseln.",
         f"### {LANGUAGE_ICON} Sprache\n-# Die Sprache, in der ich Nachrichten schreibe, die alle auf dem Server sehen.",
     ]
     assert overview.sections[f"{BOARD_ICON} Board"]["label"] == "Öffnen"

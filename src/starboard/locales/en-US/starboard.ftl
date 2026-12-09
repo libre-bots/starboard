@@ -86,6 +86,9 @@ starboard-cmd-behaviour =
 starboard-cmd-post =
     .name = post
     .description = Show or change how posts look: copy or forward, the author's name, the link, previews and limits
+starboard-cmd-tiers =
+    .name = tiers
+    .description = Show or change the tiers that give posts their own emoji and colour by their count
 starboard-cmd-reset =
     .name = reset
     .description = Switch the starboard off and delete its settings
@@ -223,6 +226,36 @@ starboard-post-limits-range = '{ $limit }' takes a number from { $lowest } to { 
     .title = Number out of range
     .hint = Type a number in that range.
 
+starboard-tiers =
+    .title = Tiers
+    .subtitle = How posts change their emoji and colour as their count grows.
+    .from = { $count ->
+        [one] From { $count } reaction
+       *[other] From { $count } reactions
+    }
+    .board-emoji = board emoji
+    .bot-color = bot colour
+    .inherited = from { $count }
+    .none = No tiers yet. A tier sets the emoji, colour or both of posts from a count.
+starboard-tier-not-an-emoji = I can't show { $piece } as an emoji.
+    .title = Not an emoji I can show
+    .hint = Use a standard emoji or one of this server's own.
+starboard-tier-emojis = That's { $count } emojis, but a tier shows one.
+    .title = One emoji per tier
+    .hint = Keep the one posts should show.
+starboard-tier-color = I can't read { $value } as a colour.
+    .title = Not a colour
+    .hint = Type it as #RRGGBB, such as #EF9F27.
+starboard-tier-empty = A tier needs an emoji, a colour or both.
+    .title = Nothing to show
+    .hint = Fill in at least one of them.
+starboard-tier-twice = Another tier already starts at { $threshold }.
+    .title = Tier already there
+    .hint = Edit that tier, or choose another number.
+starboard-tier-limit = The board already has 10 tiers, the most it takes.
+    .title = Too many tiers
+    .hint = Remove a tier first by emptying its number.
+
 starboard-language =
     .title = Language
     .subtitle = The language I use for messages everyone on the server can see.
@@ -247,6 +280,8 @@ starboard-panel =
     .name-style = Choose the name posts show
     .jump-link = Choose how posts link to the message
     .limits = Change limits
+    .add-tier = Add tier
+    .edit-tier = Edit
 
 starboard-counting-modal =
     .title = Change numbers
@@ -263,6 +298,15 @@ starboard-emojis-modal =
 starboard-post-modal =
     .title = Change limits
     .range = { $lowest } to { $highest }
+starboard-tier-modal =
+    .add-title = Add tier
+    .edit-title = Edit tier
+    .threshold = From how many reactions
+    .remove-label = From how many reactions (empty: remove)
+    .emoji = Emoji
+    .emoji-hint = Empty: a lower tier's emoji, else the board emoji
+    .color = Colour
+    .color-hint = #RRGGBB, such as #EF9F27; empty: a lower tier's, else the bot colour
 
 starboard-reset = This switches the starboard off and deletes its settings: the board channel, the emojis and how many reactions a message needs.
     .title = Reset the starboard?

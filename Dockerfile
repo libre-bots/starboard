@@ -7,7 +7,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
-ARG BRAND_COMMIT=32bdec230b78d9da95eabdc2a8880ac8039387e5
+ARG BRAND_COMMIT=ba6e238ff7c155062569bb49b66d72318cd55718
 ARG BRAND_URL=https://raw.githubusercontent.com/libre-bots/.github/${BRAND_COMMIT}/brand
 ADD --chmod=644 ${BRAND_URL}/starboard/logo.png src/starboard/assets/avatar.png
 ADD --chmod=644 ${BRAND_URL}/starboard/banner.gif src/starboard/assets/banner.gif
@@ -27,6 +27,7 @@ ADD --chmod=644 \
     ${BRAND_URL}/starboard/emojis/counting.png \
     ${BRAND_URL}/starboard/emojis/emojis.png \
     ${BRAND_URL}/starboard/emojis/post.png \
+    ${BRAND_URL}/starboard/emojis/tiers.png \
     src/starboard/assets/emojis/
 ARG VERSION=0.0.0
 # The new version makes uv.lock stale for the project itself; the step above already checked the dependencies with --locked.

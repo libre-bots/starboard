@@ -35,13 +35,16 @@ Members who may manage a server change the starboard with `/settings`:
   a button, a link beside the count or the message link itself, whether link previews are left out and links stay as
   text, whether a copy uploads the message's attachments again so they outlast it (files within Discord's upload limit
   are copied, larger ones stay links), and how much text, how many images and how many embeds a post shows
+- `/settings tiers`: up to 10 display tiers, each from a number of reactions, that give posts their own emoji, accent
+  colour or both: a post shows the emoji and the colour of the highest tier at or below its count that sets them, and
+  otherwise the first plus emoji and the bot's colour; a forward's count message follows the emoji
 - `/settings language`: the language the bot writes in on the server, also in its posts
 - `/settings reset`: switches the starboard off and deletes its settings
 
-`overview`, `board`, `counting`, `emojis`, `behaviour` and `post` open the settings panel, visible only to the one who
-used the command: an overview, and a page per area with menus and buttons that change its values at once. With
-options, `board`, `counting` and `emojis` change what the options name first and open the panel on their page.
-Without options, `language` shows the current language. The bot also offers `/info` and `/privacy`.
+`overview`, `board`, `counting`, `emojis`, `behaviour`, `post` and `tiers` open the settings panel, visible only to the
+one who used the command: an overview, and a page per area with menus and buttons that change its values at once. With
+options, `board`, `counting` and `emojis` change what the options name first and open the panel on their page. Without
+options, `language` shows the current language. The bot also offers `/info` and `/privacy`.
 
 The bot's status changes every minute. After kit's server count and version it shows how many messages are on
 starboards, how many stars they have together and how many servers have a starboard switched on, each from the hub and

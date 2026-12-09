@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 import hikari
 from librebots.kit import Catalog, GuildLanguages, HubError, HubUnavailableError, call_hub
 from librebots.starboard.v1.starboard_pb2 import (
-    EMOJI_KIND_UP,
     NAME_STYLE_NICKNAME,
     ON_POST_DELETED_NOTHING,
     POST_STYLE_FORWARD,
@@ -32,10 +31,9 @@ from starboard.ext.stars.deleting import delete_post_message
 from starboard.ext.stars.posts import (
     can_be_forwarded,
     count_message_content,
-    first_emoji,
     post_layout,
+    post_look,
     post_reactions,
-    settings_not_built_yet,
     shown_attachments,
 )
 from starboard.ext.stars.tasks import Edited, MessageEvent, PostDeleted, StarsChanged
@@ -54,8 +52,9 @@ _UNKNOWN_CHANNEL = 10003
 class StarsToPosts:
     """The steps a message task runs: count, report to the hub and do what it answers, or tell it of a deletion.
 
-    `accent` is the colour of every post. `ConfirmPost` is tried `CONFIRM_TRIES` times, `CONFIRM_PAUSE` seconds apart,
-    while the hub is unavailable; `sleep` waits those seconds, `asyncio.sleep` unless a test stands in for it.
+    `accent` is the colour of a post no tier colours. `ConfirmPost` is tried `CONFIRM_TRIES` times, `CONFIRM_PAUSE`
+    seconds apart, while the hub is unavailable; `sleep` waits those seconds, `asyncio.sleep` unless a test stands in
+    for it.
     `download` reads an attachment the posts upload again, hikari's own download unless a test stands in for it.
     """
 
@@ -80,7 +79,6 @@ class StarsToPosts:
         self._sleep = sleep
         self._download = download
         self._board_locks: collections.defaultdict[int, asyncio.Lock] = collections.defaultdict(asyncio.Lock)
-        self._logged_settings: set[tuple[int, str]] = set()
 
     async def run_step(self, event: MessageEvent) -> MessageEvent | None:
         """Run the step for `event`; returns the event to hand over next, if any.
@@ -286,14 +284,13 @@ class StarsToPosts:
         could not be asked about stays.
         """
         board, rest = config.settings.channel_id, self._bot.rest
-        plus = first_emoji(config, EMOJI_KIND_UP, original)
         forwarding = config.settings.post_style == POST_STYLE_FORWARD and can_be_forwarded(original)
         count_line, count_rows = "", list[hikari.api.MessageActionRowBuilder]()
         layout: list[ui.TopLevelComponent] = []
         if forwarding:
-            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts, plus)
+            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts)
         else:
-            layout, _ = await self.build_post(guild_id, config, original, counts, plus)
+            layout, _ = await self.build_post(guild_id, config, original, counts)
         async with self._board_locks[board]:
             if not self._board_is_unchanged(guild_id, board):
                 return False
@@ -326,7 +323,7 @@ class StarsToPosts:
                             board,
                             type(cleanup).__name__,
                         )
-                    layout, _ = await self.build_post(guild_id, config, original, counts, plus)
+                    layout, _ = await self.build_post(guild_id, config, original, counts)
                 except hikari.HTTPError:
                     # Without its forward the count message would stand on the board without an entry.
                     await rest.delete_message(board, count_message.id)
@@ -382,16 +379,15 @@ class StarsToPosts:
         A post that is gone counts as deleted, as `mark_post_removed` handles it; true when that posted again with
         other counts than the hub confirmed.
         """
-        plus = first_emoji(config, EMOJI_KIND_UP, original)
         count_line, count_rows = "", list[hikari.api.MessageActionRowBuilder]()
         layout: list[ui.TopLevelComponent] = []
         kept: list[hikari.Attachment] | None = None
         if post.count_message_id:
             edited = post.count_message_id
-            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts, plus)
+            count_line, count_rows = await self.build_count_message(guild_id, config, original, counts)
         else:
             edited = post.message_id
-            layout, kept = await self.build_post(guild_id, config, original, counts, plus, post)
+            layout, kept = await self.build_post(guild_id, config, original, counts, post)
         if not self._board_is_unchanged(guild_id, config.settings.channel_id):
             return False
         rest = self._bot.rest
@@ -443,11 +439,10 @@ class StarsToPosts:
         config: Config,
         original: hikari.Message,
         counts: Counts,
-        plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
         post: Post | None = None,
     ) -> tuple[list[ui.TopLevelComponent], list[hikari.Attachment] | None]:
-        """The copy's layout in the guild's language, as `read_author_and_language` prepares it, and the files of
-        `post` it keeps.
+        """The copy's layout in the guild's language, as `read_author_and_language` prepares it, with the emoji and
+        the colour `post_look` gives `counts`, and the files of `post` it keeps.
 
         While a copy board uploads attachments again, the original's attachments go with the copy as files, as
         `upload_attachments` chooses them; those the existing `post` holds are kept, and an edit has to name them.
@@ -465,8 +460,9 @@ class StarsToPosts:
             uploads, kept = await upload_attachments(
                 self._bot, guild_id, original, [*media, *others], sent, self._download
             )
+        emoji, accent = post_look(config, counts, original, self._accent, self._bot.cache)
         layout = post_layout(
-            original, member, guild_id, counts, config, plus, self._catalog, locale, self._accent, uploads=uploads
+            original, member, guild_id, counts, config, emoji, self._catalog, locale, accent, uploads=uploads
         )
         return layout, kept
 
@@ -476,26 +472,21 @@ class StarsToPosts:
         config: Config,
         original: hikari.Message,
         counts: Counts,
-        plus: hikari.UnicodeEmoji | hikari.CustomEmoji | None,
     ) -> tuple[str, list[hikari.api.MessageActionRowBuilder]]:
         """The line and the rows of a forward's count message in the guild's language, as `read_author_and_language`
-        prepares them."""
+        prepares them, with the emoji `post_look` gives `counts`."""
         member, locale = await self.read_author_and_language(guild_id, config, original)
-        return count_message_content(original, member, guild_id, counts, config, plus, self._catalog, locale)
+        emoji, _ = post_look(config, counts, original, self._accent, self._bot.cache)
+        return count_message_content(original, member, guild_id, counts, config, emoji, self._catalog, locale)
 
     async def read_author_and_language(
         self, guild_id: int, config: Config, original: hikari.Message
     ) -> tuple[hikari.Member | None, str]:
         """The author as a member of the server, which the nickname needs, and the guild's language.
 
-        Logs once per guild each setting posts cannot follow yet. Without the nickname setting, and without a member,
-        such as for an author who left or a failed request, the member is `None` and posts name the author as without
-        the setting.
+        Without the nickname setting, and without a member, such as for an author who left or a failed request, the
+        member is `None` and posts name the author as without the setting.
         """
-        for name in settings_not_built_yet(config):
-            if (guild_id, name) not in self._logged_settings:
-                self._logged_settings.add((guild_id, name))
-                _LOGGER.info("Guild %s set %s, which posts cannot follow yet; they use the default", guild_id, name)
         member: hikari.Member | None = None
         if config.settings.name_style == NAME_STYLE_NICKNAME and original.webhook_id is None:
             # Without the members intent the cache keeps nicknames from whenever it saw the member.

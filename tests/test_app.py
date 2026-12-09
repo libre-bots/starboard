@@ -65,6 +65,7 @@ async def test_the_settings_group_is_named_in_english_and_german(config: Config)
     assert subcommands["overview"].name_localizations[hikari.Locale.DE] == "übersicht"
     assert subcommands["behaviour"].name_localizations[hikari.Locale.DE] == "verhalten"
     assert subcommands["post"].name_localizations[hikari.Locale.DE] == "post"
+    assert subcommands["tiers"].name_localizations[hikari.Locale.DE] == "stufen"
     assert all(len(option.description) <= 100 for option in subcommands.values())
     board_options = {option.name: option for option in subcommands["board"].options or ()}
     assert {name: option.name_localizations[hikari.Locale.DE] for name, option in board_options.items()} == {

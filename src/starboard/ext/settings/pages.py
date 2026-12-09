@@ -32,6 +32,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     PostStyle,
     ReactOnPost,
     Settings,
+    Tier,
 )
 from risa import ui
 
@@ -60,6 +61,7 @@ __all__ = [
     "post_page",
     "refusal",
     "shown_emojis",
+    "tiers_page",
     "typed_emojis",
     "with_icon",
 ]
@@ -112,6 +114,7 @@ class Page(enum.StrEnum):
     EMOJIS = "emojis"
     BEHAVIOUR = "behaviour"
     POST = "post"
+    TIERS = "tiers"
     LANGUAGE = "language"
 
 
@@ -122,6 +125,7 @@ _AREAS = {
     Page.EMOJIS: "starboard-emojis",
     Page.BEHAVIOUR: "starboard-behaviour",
     Page.POST: "starboard-post",
+    Page.TIERS: "starboard-tiers",
     Page.LANGUAGE: "starboard-language",
 }
 
@@ -393,6 +397,56 @@ def post_page(
         _explained_setting("starboard-jump-link", catalog, locale),
         ui.Row(jump_links),
         *copy_look,
+        ui.Separator(),
+        ui.Row(back),
+        accent_color=accent,
+    )
+
+
+def tiers_page(
+    config: Config,
+    known: Mapping[int, hikari.CustomEmoji],
+    catalog: Catalog,
+    icons: ApplicationEmojis,
+    locale: hikari.Locale | str,
+    accent: int,
+    edits: Mapping[int, ui.Button],
+    add: ui.Button | None,
+    back: ui.Button,
+) -> ui.Container:
+    board_emoji = f"*{catalog.text(locale, 'starboard-tiers.board-emoji')}*"
+    bot_color = f"*{catalog.text(locale, 'starboard-tiers.bot-color')}*"
+    rows: list[ui.ContainerChild] = []
+    emoji_from: Tier | None = None
+    color_from: Tier | None = None
+    for tier in sorted(config.tiers, key=lambda tier: tier.threshold):
+        emoji_from = tier if tier.HasField("emoji") else emoji_from
+        color_from = tier if tier.HasField("color") else color_from
+        emoji, color = board_emoji, bot_color
+        if (
+            emoji_from is not None
+            and emoji_from.emoji.HasField("custom_id")
+            and emoji_from.emoji.custom_id not in known
+        ):
+            emoji = catalog.text(locale, "starboard-emojis.deleted", id=f"`{emoji_from.emoji.custom_id}`")
+        elif emoji_from is not None:
+            emoji = emoji_markup(emoji_from.emoji, known)
+        if emoji_from is not None and emoji_from is not tier:
+            emoji += f" *({catalog.text(locale, 'starboard-tiers.inherited', count=emoji_from.threshold)})*"
+        if color_from is not None:
+            color = f"`#{color_from.color:06X}`"
+        if color_from is not None and color_from is not tier:
+            color += f" *({catalog.text(locale, 'starboard-tiers.inherited', count=color_from.threshold)})*"
+        heading = catalog.text(locale, "starboard-tiers.from", count=tier.threshold)
+        rows.append(ui.Section(ui.TextDisplay(f"### {heading}\n{emoji} · {color}"), accessory=edits[tier.threshold]))
+    if not rows:
+        rows.append(ui.TextDisplay(f"-# {catalog.text(locale, 'starboard-tiers.none')}"))
+    adding = (ui.Separator(divider=False), ui.Row(add)) if add is not None else ()
+    return ui.Container(
+        _area_header(Page.TIERS, catalog, icons, locale),
+        ui.Separator(),
+        *rows,
+        *adding,
         ui.Separator(),
         ui.Row(back),
         accent_color=accent,
