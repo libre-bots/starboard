@@ -88,9 +88,9 @@ async def test_tiers_are_listed_by_threshold_with_their_emoji_and_colour(bot: Se
     assert screen.texts == [
         TIERS_HEADER,
         "### From 1 reaction\n✨ · *bot colour*",
-        "### From 3 reactions\n*board emoji* · `#1D9E75`",
+        "### From 3 reactions\n✨ *(from 1)* · `#1D9E75`",
         "### From 10 reactions\n🔥 · `#E24B4A`",
-        "### From 25 reactions\n<:party:400> · *bot colour*",
+        "### From 25 reactions\n<:party:400> · `#E24B4A` *(from 10)*",
         "### From 50 reactions\n`402` (deleted) · `#0000FF`",
     ]
     assert {heading: (button["label"], button["emoji"]) for heading, button in screen.sections.items()} == {
@@ -104,6 +104,40 @@ async def test_tiers_are_listed_by_threshold_with_their_emoji_and_colour(bot: Se
         )
     }
     assert screen.rows == [["Add tier"], ["Back to overview"]]
+
+
+async def test_a_tier_shows_the_values_it_takes_from_lower_tiers(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(
+        configs,
+        Tier(threshold=3, color=0xE24B4A),
+        Tier(threshold=10, emoji=Emoji(unicode="🔥")),
+        Tier(threshold=1000, emoji=Emoji(custom_id=PARTY)),
+        Tier(threshold=2000, color=0x0000FF),
+    )
+
+    screen = await bot.command("tiers")
+    german = await bot.command("tiers", locale=hikari.Locale.DE)
+
+    assert screen.texts[1:] == [
+        "### From 3 reactions\n*board emoji* · `#E24B4A`",
+        "### From 10 reactions\n🔥 · `#E24B4A` *(from 3)*",
+        "### From 1,000 reactions\n<:party:400> · `#E24B4A` *(from 3)*",
+        "### From 2,000 reactions\n<:party:400> *(from 1,000)* · `#0000FF`",
+    ]
+    assert german.texts[3] == "### Ab 1.000 Reaktionen\n<:party:400> · `#E24B4A` *(ab 3)*"
+
+
+async def test_a_lowest_tier_without_an_emoji_or_colour_shows_the_boards(bot: SettingsBot, hub: FakeHub) -> None:
+    configs, _, _ = hub
+    stored(configs, Tier(threshold=2, emoji=Emoji(unicode="🔥")), Tier(threshold=4, color=0x0000FF))
+
+    screen = await bot.command("tiers")
+
+    assert screen.texts[1:] == [
+        "### From 2 reactions\n🔥 · *bot colour*",
+        "### From 4 reactions\n🔥 *(from 2)* · `#0000FF`",
+    ]
 
 
 async def test_ten_tiers_leave_out_the_add_button_and_fit_discords_limit(bot: SettingsBot, hub: FakeHub) -> None:
@@ -127,7 +161,7 @@ async def test_tiers_page_speaks_the_callers_language(bot: SettingsBot, hub: Fak
     assert screen.texts == [
         f"# {TIERS_ICON} Stufen\n-# Wie Posts mit wachsender Zahl ihr Emoji und ihre Farbe wechseln.",
         "### Ab 1 Reaktion\n✨ · *Bot-Farbe*",
-        "### Ab 3 Reaktionen\n*Board-Emoji* · `#1D9E75`",
+        "### Ab 3 Reaktionen\n✨ *(ab 1)* · `#1D9E75`",
     ]
     assert screen.sections["Ab 3 Reaktionen"]["label"] == "Bearbeiten"
     assert screen.rows == [["Stufe hinzufügen"], ["Zurück zur Übersicht"]]
@@ -149,8 +183,8 @@ async def test_the_add_modal_asks_for_the_number_the_emoji_and_the_colour(bot: S
         for field in modal.fields
     ] == [
         ("threshold", "From how many reactions", None, "1 to 10000", True),
-        ("emoji", "Emoji", None, "Empty: the board emoji", False),
-        ("color", "Colour", None, "#RRGGBB, such as #EF9F27; empty: the bot colour", False),
+        ("emoji", "Emoji", None, "Empty: a lower tier's emoji, else the board emoji", False),
+        ("color", "Colour", None, "#RRGGBB, such as #EF9F27; empty: a lower tier's, else the bot colour", False),
     ]
     assert [field["max_length"] for field in modal.fields] == [5, 60, 7]
 
@@ -185,8 +219,8 @@ async def test_the_modals_speak_the_callers_language(bot: SettingsBot, hub: Fake
     assert (added.title, edited.title) == ("Stufe hinzufügen", "Stufe bearbeiten")
     assert [(field["label"], field["placeholder"]) for field in added.fields] == [
         ("Ab wie vielen Reaktionen", "1 bis 10000"),
-        ("Emoji", "Leer: das Board-Emoji"),
-        ("Farbe", "#RRGGBB, zum Beispiel #EF9F27; leer: die Bot-Farbe"),
+        ("Emoji", "Leer: das Emoji einer tieferen Stufe, sonst das Board-Emoji"),
+        ("Farbe", "#RRGGBB, zum Beispiel #EF9F27; leer: die einer tieferen Stufe, sonst die Bot-Farbe"),
     ]
     assert edited.fields[0]["label"] == "Ab wie vielen Reaktionen (leer: entfernen)"
     assert all(len(field["label"]) <= 45 for field in [*added.fields, *edited.fields])

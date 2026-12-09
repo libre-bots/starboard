@@ -235,6 +235,7 @@ starboard-tiers =
     }
     .board-emoji = Board-Emoji
     .bot-color = Bot-Farbe
+    .inherited = ab { $count }
     .none = Noch keine Stufen. Eine Stufe setzt ab einer Zahl Emoji, Farbe oder beides.
 starboard-tier-not-an-emoji = { $piece } kann ich nicht als Emoji zeigen.
     .title = Kein Emoji, das ich zeigen kann
@@ -303,9 +304,9 @@ starboard-tier-modal =
     .threshold = Ab wie vielen Reaktionen
     .remove-label = Ab wie vielen Reaktionen (leer: entfernen)
     .emoji = Emoji
-    .emoji-hint = Leer: das Board-Emoji
+    .emoji-hint = Leer: das Emoji einer tieferen Stufe, sonst das Board-Emoji
     .color = Farbe
-    .color-hint = #RRGGBB, zum Beispiel #EF9F27; leer: die Bot-Farbe
+    .color-hint = #RRGGBB, zum Beispiel #EF9F27; leer: die einer tieferen Stufe, sonst die Bot-Farbe
 
 starboard-reset = Damit schaltest du das Starboard aus und löschst seine Einstellungen: den Board-Kanal, die Emojis und wie viele Reaktionen eine Nachricht braucht.
     .title = Starboard zurücksetzen?

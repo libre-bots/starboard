@@ -32,6 +32,7 @@ from librebots.starboard.v1.starboard_pb2 import (
     PostStyle,
     ReactOnPost,
     Settings,
+    Tier,
 )
 from risa import ui
 
@@ -416,13 +417,26 @@ def tiers_page(
     board_emoji = f"*{catalog.text(locale, 'starboard-tiers.board-emoji')}*"
     bot_color = f"*{catalog.text(locale, 'starboard-tiers.bot-color')}*"
     rows: list[ui.ContainerChild] = []
+    emoji_from: Tier | None = None
+    color_from: Tier | None = None
     for tier in sorted(config.tiers, key=lambda tier: tier.threshold):
-        emoji = board_emoji
-        if tier.HasField("emoji") and tier.emoji.HasField("custom_id") and tier.emoji.custom_id not in known:
-            emoji = catalog.text(locale, "starboard-emojis.deleted", id=f"`{tier.emoji.custom_id}`")
-        elif tier.HasField("emoji"):
-            emoji = emoji_markup(tier.emoji, known)
-        color = f"`#{tier.color:06X}`" if tier.HasField("color") else bot_color
+        emoji_from = tier if tier.HasField("emoji") else emoji_from
+        color_from = tier if tier.HasField("color") else color_from
+        emoji, color = board_emoji, bot_color
+        if (
+            emoji_from is not None
+            and emoji_from.emoji.HasField("custom_id")
+            and emoji_from.emoji.custom_id not in known
+        ):
+            emoji = catalog.text(locale, "starboard-emojis.deleted", id=f"`{emoji_from.emoji.custom_id}`")
+        elif emoji_from is not None:
+            emoji = emoji_markup(emoji_from.emoji, known)
+        if emoji_from is not None and emoji_from is not tier:
+            emoji += f" *({catalog.text(locale, 'starboard-tiers.inherited', count=emoji_from.threshold)})*"
+        if color_from is not None:
+            color = f"`#{color_from.color:06X}`"
+        if color_from is not None and color_from is not tier:
+            color += f" *({catalog.text(locale, 'starboard-tiers.inherited', count=color_from.threshold)})*"
         heading = catalog.text(locale, "starboard-tiers.from", count=tier.threshold)
         rows.append(ui.Section(ui.TextDisplay(f"### {heading}\n{emoji} · {color}"), accessory=edits[tier.threshold]))
     if not rows:

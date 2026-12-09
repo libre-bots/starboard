@@ -235,6 +235,7 @@ starboard-tiers =
     }
     .board-emoji = board emoji
     .bot-color = bot colour
+    .inherited = from { $count }
     .none = No tiers yet. A tier sets the emoji, colour or both of posts from a count.
 starboard-tier-not-an-emoji = I can't show { $piece } as an emoji.
     .title = Not an emoji I can show
@@ -303,9 +304,9 @@ starboard-tier-modal =
     .threshold = From how many reactions
     .remove-label = From how many reactions (empty: remove)
     .emoji = Emoji
-    .emoji-hint = Empty: the board emoji
+    .emoji-hint = Empty: a lower tier's emoji, else the board emoji
     .color = Colour
-    .color-hint = #RRGGBB, such as #EF9F27; empty: the bot colour
+    .color-hint = #RRGGBB, such as #EF9F27; empty: a lower tier's, else the bot colour
 
 starboard-reset = This switches the starboard off and deletes its settings: the board channel, the emojis and how many reactions a message needs.
     .title = Reset the starboard?
