@@ -108,7 +108,7 @@ docker compose up --build
 
 ## Releases
 
-Every pull request adds a changelog fragment to `changes/`, as the
+Every pull request except Renovate's and the release pull requests adds a changelog fragment to `changes/`, as the
 [contributing guide](https://github.com/libre-bots/.github/blob/main/CONTRIBUTING.md#changelog-fragments) describes;
 CI fails without one. A maintainer runs `release` in the Actions tab on `main` and chooses `patch`, `minor` or
 `major`, optionally as a release candidate. The run opens a release pull request that turns the fragments into a
