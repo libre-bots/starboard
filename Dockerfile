@@ -7,7 +7,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
-ARG BRAND_COMMIT=ba6e238ff7c155062569bb49b66d72318cd55718
+ARG BRAND_COMMIT=67b54fee2f59913cdc37ba6713bc7ea4d69d319c
 ARG BRAND_URL=https://raw.githubusercontent.com/libre-bots/.github/${BRAND_COMMIT}/brand
 ADD --chmod=644 ${BRAND_URL}/starboard/logo.png src/starboard/assets/avatar.png
 ADD --chmod=644 ${BRAND_URL}/starboard/banner.gif src/starboard/assets/banner.gif
